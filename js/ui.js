@@ -27,6 +27,30 @@ export function iconChip(name, color = 'green') {
   return `<span class="icon-chip chip-${color}">${icon(name)}</span>`;
 }
 
+// ===== אימון קל =====
+// אימון (או תרגיל) קל: נספר בספירה השבועית ומופיע בהיסטוריה,
+// אבל לא נכנס להשוואות ולא נחשב ירידה
+
+// כרטיס עם מתג "אימון קל" לכל האימון
+export function lightToggleCard(on) {
+  return `
+    <label class="card row-card light-card ${on ? 'is-on' : ''}">
+      ${iconChip('feather', on ? 'cyan' : 'muted')}
+      <div class="grow">
+        <div class="card-title">אימון קל</div>
+        <div class="label">נספר בספירה השבועית, אבל לא נכנס להשוואות ולא נחשב ירידה</div>
+      </div>
+      <input type="checkbox" class="switch" data-light="workout" ${on ? 'checked' : ''} aria-label="אימון קל">
+    </label>`;
+}
+
+// כפתור "קל" לתרגיל בודד. כשכל האימון קל - הכפתור דלוק ולא ניתן לשינוי
+export function lightExerciseButton(on, locked) {
+  return `
+    <button type="button" class="light-pill ${on ? 'is-on' : ''}" data-action="light-ex"
+            ${locked ? 'disabled' : ''} aria-pressed="${on}" aria-label="תרגיל קל">${icon('feather')} קל</button>`;
+}
+
 // קישור "חזרה" בראש מסך פנימי (חץ ימינה = אחורה בעברית)
 export function backLink(href, text) {
   return `<a class="back-link" href="${href}">${icon('chevron-right')} ${text}</a>`;

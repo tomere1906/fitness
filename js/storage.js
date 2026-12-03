@@ -167,13 +167,14 @@ export function getSessionsByDate() {
 }
 
 // הפעם האחרונה שעשית תרגיל מסוים באותו סוג אימון: { date, sets } או null.
-// רק באותו אימון - גם אם יש תרגיל באותו שם באימון אחר (שם המשקלים יכולים להיות שונים)
+// רק באותו אימון - גם אם יש תרגיל באותו שם באימון אחר (שם המשקלים יכולים להיות שונים).
+// מדלגים על אימון קל ועל תרגיל קל - ממשיכים מהפעם הרגילה האחרונה
 export function getLastPerformance(name, planId) {
   const key = exerciseKey(name);
   if (!key) return null;
-  const sessions = getSessionsByDate().reverse().filter((s) => s.planId === planId);
+  const sessions = getSessionsByDate().reverse().filter((s) => s.planId === planId && !s.light);
   for (const s of sessions) {
-    const ex = s.exercises.find((e) => exerciseKey(e.name) === key);
+    const ex = s.exercises.find((e) => exerciseKey(e.name) === key && !e.light);
     if (ex && ex.sets.length) return { date: s.date, sets: ex.sets };
   }
   return null;

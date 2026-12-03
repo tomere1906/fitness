@@ -4,6 +4,7 @@
 import { getSession, deleteSession, save } from './storage.js';
 import {
   esc, icon, iconChip, backLink, screenHead, emptyCard, longDate, stepper, bindSteppers, confirmDialog,
+  lightToggleCard, lightExerciseButton,
 } from './ui.js';
 
 export function renderSessionEditor(root, planId, sessionId) {
@@ -19,6 +20,7 @@ export function renderSessionEditor(root, planId, sessionId) {
   root.innerHTML = `
     ${backLink(viewHref, 'חזרה לאימון')}
     ${screenHead('עריכת אימון', `${longDate(session.date)} · ${esc(session.planName)}`)}
+    ${lightToggleCard(!!session.light)}
     <div id="ex-list"></div>
     <div class="footer-actions">
       <a class="btn btn-primary btn-lg btn-block" href="${viewHref}">${icon('check')} סיום</a>
@@ -31,10 +33,11 @@ export function renderSessionEditor(root, planId, sessionId) {
   function draw() {
     list.innerHTML = session.exercises.length
       ? session.exercises.map((ex, i) => `
-        <section class="card ex" data-ex="${i}">
+        <section class="card ex ${session.light || ex.light ? 'is-light' : ''}" data-ex="${i}">
           <div class="row-card ex-head">
             ${iconChip('dumbbell', 'muted')}
             <div class="grow card-title">${esc(ex.name)}</div>
+            ${lightExerciseButton(!!(session.light || ex.light), !!session.light)}
             <button class="btn btn-danger icon-btn" data-action="del-ex" aria-label="מחק תרגיל">${icon('trash-2')}</button>
           </div>
           <div class="set-grid set-head"><span>סט</span><span>משקל (ק״ג)</span><span>חזרות</span></div>
@@ -72,6 +75,9 @@ export function renderSessionEditor(root, planId, sessionId) {
     if (!btn) return;
     const { ex, i } = where(btn);
 
+    if (btn.dataset.action === 'light-ex') {
+      ex.light = !ex.light;
+    }
     if (btn.dataset.action === 'add-set') {
       const last = ex.sets[ex.sets.length - 1];
       ex.sets.push({ weight: last.weight, reps: last.reps });
@@ -90,6 +96,17 @@ export function renderSessionEditor(root, planId, sessionId) {
       session.exercises.splice(i, 1);
     }
     save();
+    draw();
+  });
+
+  // מתג "אימון קל" לכל האימון
+  root.addEventListener('change', (e) => {
+    if (e.target.dataset.light !== 'workout') return;
+    session.light = e.target.checked;
+    save();
+    const card = e.target.closest('.light-card');
+    card.classList.toggle('is-on', session.light);
+    card.querySelector('.icon-chip').className = `icon-chip chip-${session.light ? 'cyan' : 'muted'}`;
     draw();
   });
 

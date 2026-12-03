@@ -73,9 +73,21 @@ export function getPlanHistory() {
     plan.sessions.push({
       id: session.id,
       date: session.date,
+      light: !!session.light,
       exercises: session.exercises.map((ex) => {
         const key = exerciseKey(ex.name);
         const prev = plan.last.get(key);
+
+        // תרגיל קל (או אימון קל): מוצג כמו שהוא, אבל "שקוף" למעקב -
+        // לא מושווה, לא משנה את רצף הירידות, והפעם הבאה תושווה לפעם הרגילה שלפניו
+        if (session.light || ex.light) {
+          return {
+            name: ex.name, sets: ex.sets, light: true, trend: null, vsPlan: null,
+            streak: prev ? prev.streak : 0, prev,
+            planned: ex.planned || currentPlanned(session.planId, key),
+          };
+        }
+
         const trend = prev ? compare(ex.sets, prev.sets) : null;
         const streak = trend === -1 ? prev.streak + 1 : 0;
         plan.last.set(key, { sets: ex.sets, date: session.date, streak });
@@ -161,11 +173,13 @@ function renderPlanSessions(root, history, planId) {
     ${screenHead(esc(plan.name), countLabel(plan.sessions.length, 'אימון אחד', 'אימונים'))}
     ${[...plan.sessions].reverse().map((s) => `
       <a class="card row-card" href="#/history/${encodeURIComponent(planId)}/${s.id}">
-        ${iconChip('calendar', 'muted')}
+        ${s.light ? iconChip('feather', 'cyan') : iconChip('calendar', 'muted')}
         <div class="grow">
           <div class="card-title">${longDate(s.date)}</div>
-          <div class="small summary-line"><span class="muted">מול התכנון:</span> ${planSummary(s)}</div>
-          <div class="small summary-line"><span class="muted">מול פעם קודמת:</span> ${sessionSummary(s)}</div>
+          ${s.light
+            ? `<div class="small summary-line"><span class="tag tag-cyan">אימון קל</span> <span class="muted">לא נכנס להשוואות</span></div>`
+            : `<div class="small summary-line"><span class="muted">מול התכנון:</span> ${planSummary(s)}</div>
+               <div class="small summary-line"><span class="muted">מול פעם קודמת:</span> ${sessionSummary(s)}</div>`}
         </div>
         <span class="chevron">${icon('chevron-left')}</span>
       </a>`).join('')}
@@ -180,18 +194,21 @@ function renderSession(root, history, planId, sessionId) {
 
   root.innerHTML = `
     ${backLink(`#/history/${encodeURIComponent(planId)}`, esc(plan.name))}
-    ${screenHead(longDate(session.date), esc(plan.name))}
+    ${screenHead(longDate(session.date), `${esc(plan.name)}${session.light ? ' · אימון קל' : ''}`)}
     <a class="btn btn-dashed btn-block edit-session-btn" href="#/history/${encodeURIComponent(planId)}/${session.id}/edit">
       ${icon('pencil')} ערוך את האימון
     </a>
     ${session.exercises.map((ex) => `
-      <div class="card">
+      <div class="card ${ex.light ? 'is-light' : ''}">
         <div class="row-card session-ex-head">
-          ${iconChip('dumbbell', exerciseColor(ex))}
+          ${ex.light ? iconChip('feather', 'cyan') : iconChip('dumbbell', exerciseColor(ex))}
           <div class="grow card-title">${esc(ex.name)}</div>
+          ${ex.light ? '<span class="tag tag-cyan">קל</span>' : ''}
         </div>
 
-        <!-- שתי השוואות: מול התכנון ומול הפעם הקודמת -->
+        ${ex.light
+          ? `<div class="light-note small">${icon('feather')} ${session.light ? 'אימון קל' : 'תרגיל קל'}: לא נכנס להשוואות ולא נחשב ירידה</div>`
+          : `<!-- שתי השוואות: מול התכנון ומול הפעם הקודמת -->
         <div class="compare-grid">
           <div class="compare">
             <div class="compare-label">מול התכנון</div>
@@ -204,7 +221,7 @@ function renderSession(root, history, planId, sessionId) {
         </div>
 
         ${ex.streak >= DECLINE_ALERT
-          ? `<div class="trend-alert small">${icon('triangle-alert')} ירידה ${ex.streak} פעמים ברצף</div>` : ''}
+          ? `<div class="trend-alert small">${icon('triangle-alert')} ירידה ${ex.streak} פעמים ברצף</div>` : ''}`}
 
         <div class="prev-line small muted">ביצעת:</div>
         <div class="set-chips">${setChips(ex.sets)}</div>
@@ -243,7 +260,10 @@ function sessionSummary(session) {
     const tr = TRENDS[t];
     return `<span class="trend-inline ${tr.cls}">${icon(tr.icon)} ${n} ${n === 1 ? tr.one : tr.many}</span>`;
   }).filter(Boolean);
-  return parts.length ? parts.join(' <span class="muted">·</span> ') : '<span class="muted">פעם ראשונה</span>';
+  if (parts.length) return parts.join(' <span class="muted">·</span> ');
+  return session.exercises.every((ex) => ex.light)
+    ? '<span class="muted">תרגילים קלים בלבד</span>'
+    : '<span class="muted">פעם ראשונה</span>';
 }
 
 function trendBadge(ex) {
@@ -268,8 +288,8 @@ function planBadge(ex) {
 
 // "עמד ב-2 מתוך 3 תרגילים"
 function planSummary(session) {
-  const withPlan = session.exercises.filter((ex) => ex.vsPlan !== null);
-  if (!withPlan.length) return '<span class="muted">התרגילים לא בתוכנית</span>';
+  const withPlan = session.exercises.filter((ex) => !ex.light && ex.vsPlan !== null);
+  if (!withPlan.length) return '<span class="muted">אין תרגילים להשוואה</span>';
   const met = withPlan.filter((ex) => ex.vsPlan >= 0).length;
   const cls = met === withPlan.length ? 'trend-up' : 'trend-down';
   const ic = met === withPlan.length ? 'circle-check' : 'trending-down';

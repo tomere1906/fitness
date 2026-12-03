@@ -5,6 +5,7 @@ import {
 } from './storage.js';
 import {
   esc, fmtNum, toast, stepper, bindSteppers, shortDate, icon, iconChip, screenHead, emptyCard, confirmDialog, alertDialog, choiceDialog,
+  lightToggleCard, lightExerciseButton,
 } from './ui.js';
 import { currentDeclineStreak, DECLINE_ALERT } from './history.js';
 
@@ -166,8 +167,9 @@ export function renderWorkout(root) {
       </div>
       <div class="bar"><div class="bar-fill" id="progress-bar"></div></div>
     </div>
+    ${lightToggleCard(!!w.light)}
     ${w.exercises.map((ex, i) => `
-      <section class="card ex" data-ex="${i}">${exerciseHtml(ex)}</section>`).join('')}
+      <section class="${exClass(w, ex)}" data-ex="${i}">${exerciseHtml(ex, w)}</section>`).join('')}
     <div class="footer-actions">
       <button class="btn btn-primary btn-lg btn-block btn-glow" data-action="finish">${icon('check')} סיים ושמור אימון</button>
       <button class="btn btn-danger btn-block" data-action="cancel">${icon('x')} בטל אימון</button>
@@ -189,6 +191,22 @@ export function renderWorkout(root) {
     setActiveWorkout(w);
   });
 
+  // מציירים מחדש את כרטיס התרגיל (ואת הסימון "קל" שלו)
+  const redraw = (exEl, ex) => {
+    exEl.className = exClass(w, ex);
+    exEl.innerHTML = exerciseHtml(ex, w);
+  };
+
+  // מתג "אימון קל" לכל האימון
+  root.addEventListener('change', (e) => {
+    if (e.target.dataset.light !== 'workout') return;
+    w.light = e.target.checked;
+    setActiveWorkout(w);
+    e.target.closest('.light-card').classList.toggle('is-on', w.light);
+    e.target.closest('.light-card').querySelector('.icon-chip').className = `icon-chip chip-${w.light ? 'cyan' : 'muted'}`;
+    root.querySelectorAll('.ex').forEach((exEl) => redraw(exEl, w.exercises[Number(exEl.dataset.ex)]));
+  });
+
   root.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
@@ -207,6 +225,14 @@ export function renderWorkout(root) {
       updateProgress(root, w);
     }
 
+    // כפתור "קל" לתרגיל בודד
+    if (action === 'light-ex') {
+      const { ex, exEl } = where(btn);
+      ex.light = !ex.light;
+      setActiveWorkout(w);
+      redraw(exEl, ex);
+    }
+
     // סימון כל הסטים בתרגיל בלחיצה אחת (עם הערכים שכבר מופיעים בהם).
     // אם כולם כבר מסומנים - הלחיצה מבטלת את הסימון
     if (action === 'all-done') {
@@ -214,7 +240,7 @@ export function renderWorkout(root) {
       const markDone = !ex.sets.every((s) => s.done);
       ex.sets.forEach((s) => { s.done = markDone; });
       setActiveWorkout(w);
-      exEl.innerHTML = exerciseHtml(ex);
+      redraw(exEl, ex);
       updateProgress(root, w);
     }
 
@@ -223,7 +249,7 @@ export function renderWorkout(root) {
       const last = ex.sets[ex.sets.length - 1] || ex.planned;
       ex.sets.push({ weight: last.weight, reps: last.reps, done: false });
       setActiveWorkout(w);
-      exEl.innerHTML = exerciseHtml(ex);
+      redraw(exEl, ex);
       updateProgress(root, w);
     }
 
@@ -234,7 +260,7 @@ export function renderWorkout(root) {
         && !(await confirmDialog({ title: 'להסיר את הסט האחרון?', message: 'הוא כבר סומן כבוצע.', confirmText: 'הסר', danger: true }))) return;
       ex.sets.pop();
       setActiveWorkout(w);
-      exEl.innerHTML = exerciseHtml(ex);
+      redraw(exEl, ex);
       updateProgress(root, w);
     }
 
@@ -296,9 +322,11 @@ async function finishWorkout(w) {
     planId: w.planId,
     planName: w.planName,
     date: w.startedAt,
+    light: !!w.light, // אימון קל - לא נכנס להשוואות
     exercises: w.exercises
       .map((ex) => ({
         name: ex.name,
+        light: !!ex.light, // תרגיל קל - לא נכנס להשוואות
         planned: ex.planned, // מה שתוכנן - כדי להשוות אליו בהיסטוריה
         sets: ex.sets.filter((s) => s.done).map((s) => ({ weight: s.weight, reps: s.reps })),
       }))
@@ -317,8 +345,12 @@ function updateProgress(root, w) {
 }
 
 // ===== HTML של תרגיל אחד =====
-function exerciseHtml(ex) {
+const isLight = (w, ex) => !!(w.light || ex.light);
+const exClass = (w, ex) => `card ex ${isLight(w, ex) ? 'is-light' : ''}`;
+
+function exerciseHtml(ex, w) {
   const p = ex.planned;
+  const light = isLight(w, ex);
   return `
     <div class="row-card ex-head">
       ${iconChip('dumbbell', ex.sets.every((s) => s.done) ? 'green' : 'muted')}
@@ -326,8 +358,11 @@ function exerciseHtml(ex) {
         <div class="card-title">${esc(ex.name)}</div>
         <div class="label">מתוכנן: ${p.sets} סטים × ${p.reps} חזרות${p.weight ? ` · ${fmtNum(p.weight)} ק״ג` : ''}</div>
       </div>
+      ${lightExerciseButton(light, !!w.light)}
     </div>
-    ${ex.declineStreak >= DECLINE_ALERT ? `
+    ${light ? `
+      <div class="light-note small">${icon('feather')} תרגיל קל: מה שתעשה יישמר, אבל לא יושווה ולא ייחשב ירידה</div>`
+    : ex.declineStreak >= DECLINE_ALERT ? `
       <div class="trend-alert small">${icon('triangle-alert')} ירידה ב-${ex.declineStreak} האימונים האחרונים ברצף. היום המטרה: לא לרדת.</div>` : ''}
     ${ex.previous ? `
       <div class="ex-prev small">פעם קודמת (${shortDate(ex.previous.date)}): ${formatSets(ex.previous.sets)}</div>` : ''}
