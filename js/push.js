@@ -6,7 +6,7 @@
 // עובד באייפון עם iOS 16.4 ומעלה, רק באפליקציה שהוספה למסך הבית.
 
 // כתובת השרת והמפתח הציבורי שלו (המפתח הפרטי שמור רק בשרת)
-const PUSH_SERVER = '';
+const PUSH_SERVER = 'https://fitness-timer.tomere-fitness.workers.dev';
 const VAPID_PUBLIC_KEY = 'BIbPMUXuEPXEIGMhe4FQtwWynNdTjeXMA2_cGtgUoIoUJ1o72eY0X-QEPysGubTd0_bxvuvomqVTQCGdPQ2Zk0U';
 
 export function pushSupported() {
