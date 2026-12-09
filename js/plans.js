@@ -4,6 +4,7 @@ import {
   esc, countLabel, stepper, bindSteppers, icon, iconChip, backLink, screenHead, emptyCard, confirmDialog,
 } from './ui.js';
 import { startWorkout, syncActiveWorkout } from './workout.js';
+import { DEFAULT_REST, restOf } from './ui.js';
 
 // ===== רשימת כל האימונים (#/plans) =====
 export function renderPlans(root) {
@@ -84,6 +85,7 @@ export function renderPlanEditor(root, id) {
           ${stepper({ field: 'sets', value: ex.sets, min: 1, label: 'סטים' })}
           ${stepper({ field: 'reps', value: ex.reps, min: 0, label: 'חזרות' })}
           ${stepper({ field: 'weight', value: ex.weight, step: 2.5, min: 0, decimal: true, label: 'משקל (ק״ג)' })}
+          ${stepper({ field: 'rest', value: restOf(ex), step: 15, min: 0, label: 'מנוחה (שניות)' })}
           <div class="ex-move">
             <button class="btn btn-ghost" data-action="move" data-dir="-1" ${i === 0 ? 'disabled' : ''}>${icon('arrow-up')} הזז למעלה</button>
             <button class="btn btn-ghost" data-action="move" data-dir="1" ${i === plan.exercises.length - 1 ? 'disabled' : ''}>${icon('arrow-down')} הזז למטה</button>
@@ -143,7 +145,7 @@ export function renderPlanEditor(root, id) {
 
   // הוספת תרגיל - עם ערכים התחלתיים, והמקלדת נפתחת על השם
   root.querySelector('[data-action="add-ex"]').addEventListener('click', () => {
-    plan.exercises.push({ id: newId(), name: '', sets: 3, reps: 10, weight: 0 });
+    plan.exercises.push({ id: newId(), name: '', sets: 3, reps: 10, weight: 0, rest: DEFAULT_REST });
     savePlan();
     renderExercises();
     const inputs = list.querySelectorAll('.ex-name');

@@ -5,9 +5,10 @@ import {
 } from './storage.js';
 import {
   esc, fmtNum, toast, stepper, bindSteppers, shortDate, icon, iconChip, screenHead, emptyCard, confirmDialog, alertDialog, choiceDialog,
-  lightToggleCard, lightExerciseButton,
+  lightToggleCard, lightExerciseButton, restOf, fmtClock,
 } from './ui.js';
 import { currentDeclineStreak, DECLINE_ALERT } from './history.js';
+import { enablePush, scheduleAlert, cancelAlert } from './push.js';
 
 // ===== התחלת אימון מתוך תוכנית =====
 export async function startWorkout(planId) {
@@ -80,7 +81,8 @@ function newWorkoutExercise(ex, planId) {
   return {
     exerciseId: ex.id, // כדי לדעת לאיזה תרגיל בתוכנית הוא שייך
     name: ex.name.trim() || 'תרגיל ללא שם',
-    planned: { sets: ex.sets, reps: ex.reps, weight: ex.weight },
+    planned: { sets: ex.sets, reps: ex.reps, weight: ex.weight, rest: restOf(ex) },
+    rest: restOf(ex), // זמן המנוחה בין סטים - אפשר לשנות באימון עצמו
     previous: last,
     declineStreak: currentDeclineStreak(planId, ex.name),
     // כל סט ממולא מראש: מה שעשית בפעם הקודמת, ואם אין - מה שמתוכנן
@@ -135,7 +137,9 @@ export function syncActiveWorkout(plan) {
       ...ex,
       exerciseId: pe.id,
       name: pe.name.trim() || ex.name,
-      planned: { sets: pe.sets, reps: pe.reps, weight: pe.weight },
+      planned: { sets: pe.sets, reps: pe.reps, weight: pe.weight, rest: restOf(pe) },
+      // זמן מנוחה: אם שינית אותו בתוכנית - מתעדכן; אחרת נשאר מה שקבעת באימון
+      rest: restOf(pe) !== restOf(old) ? restOf(pe) : restOf(ex),
       sets,
     };
   });
@@ -166,6 +170,14 @@ export function renderWorkout(root) {
         <span class="progress-count" id="progress"></span>
       </div>
       <div class="bar"><div class="bar-fill" id="progress-bar"></div></div>
+      <!-- טיימר: מופיע כשמתחילים תרגיל עם ▶ -->
+      <div class="timer" id="timer" hidden>
+        <div class="timer-main">
+          <div class="timer-label" id="timer-label"></div>
+          <div class="timer-clock" id="timer-clock">0:00</div>
+        </div>
+        <div class="timer-actions" id="timer-actions"></div>
+      </div>
     </div>
     ${lightToggleCard(!!w.light)}
     ${w.exercises.map((ex, i) => `
@@ -180,14 +192,16 @@ export function renderWorkout(root) {
   // מאיזה תרגיל ואיזה סט הגיע האירוע
   const where = (el) => ({
     ex: w.exercises[Number(el.closest('.ex').dataset.ex)],
+    i: Number(el.closest('.ex').dataset.ex),
     exEl: el.closest('.ex'),
     j: el.closest('.set-row') ? Number(el.closest('.set-row').dataset.set) : -1,
   });
 
-  // שינוי משקל / חזרות
+  // שינוי משקל / חזרות / זמן מנוחה
   bindSteppers(root, (stepperEl, value) => {
     const { ex, j } = where(stepperEl);
-    ex.sets[j][stepperEl.dataset.field] = value;
+    if (stepperEl.dataset.field === 'rest') ex.rest = value;
+    else ex.sets[j][stepperEl.dataset.field] = value;
     setActiveWorkout(w);
   });
 
@@ -196,6 +210,140 @@ export function renderWorkout(root) {
     exEl.className = exClass(w, ex);
     exEl.innerHTML = exerciseHtml(ex, w);
   };
+  const redrawIndex = (i) => {
+    const el = root.querySelector(`.ex[data-ex="${i}"]`);
+    if (el && w.exercises[i]) redraw(el, w.exercises[i]);
+  };
+
+  // ===== טיימר =====
+  // w.timer = { exIndex, set, phase: 'set' (סט בביצוע, שעון עולה) | 'rest' (מנוחה, ספירה לאחור), startedAt | endsAt }
+  // הזמנים נשמרים כשעה מדויקת (ולא "כמה נשאר"), כך שהטיימר נכון גם אחרי שהאפליקציה הייתה ברקע
+
+  function setTimer(next) {
+    const prevIndex = w.timer ? w.timer.exIndex : null;
+    w.timer = next;
+    setActiveWorkout(w);
+    if (prevIndex !== null) redrawIndex(prevIndex);
+    if (next && next.exIndex !== prevIndex) redrawIndex(next.exIndex);
+    drawTimer(true);
+    if (next) keepAwake(); else releaseAwake();
+  }
+
+  function stopTimer() {
+    cancelAlert();
+    setTimer(null);
+  }
+
+  // ▶ בתרגיל: מתחילים את הסט הראשון שעוד לא בוצע
+  function startExercise(i) {
+    const ex = w.exercises[i];
+    const j = ex.sets.findIndex((s) => !s.done);
+    if (j === -1) {
+      toast('כל הסטים בתרגיל הזה כבר בוצעו', 'info');
+      return;
+    }
+    unlockSound();
+    enablePush(); // בפעם הראשונה: האייפון שואל אם לאשר התראות
+    cancelAlert();
+    setTimer({ exIndex: i, phase: 'set', set: j, startedAt: Date.now() });
+  }
+
+  // אחרי שסט סומן כבוצע: אם התרגיל בטיימר - מתחילה מנוחה עד הסט הבא
+  function afterSetDone(i) {
+    if (!w.timer || w.timer.exIndex !== i) return;
+    const ex = w.exercises[i];
+    const j = ex.sets.findIndex((s) => !s.done);
+    if (j === -1) {
+      // זה היה הסט האחרון. את התרגיל הבא מתחילים בעצמך, עם ▶
+      stopTimer();
+      toast(`${ex.name}: כל הסטים בוצעו`);
+      return;
+    }
+    const rest = restOf(ex);
+    if (!rest) {
+      setTimer({ exIndex: i, phase: 'set', set: j, startedAt: Date.now() });
+      return;
+    }
+    const endsAt = Date.now() + rest * 1000;
+    setTimer({ exIndex: i, phase: 'rest', set: j, endsAt });
+    scheduleAlert(endsAt, 'נגמרה המנוחה 💪', `${ex.name} · סט ${j + 1}`);
+  }
+
+  // ציור התיבה בכותרת. force = לצייר מחדש גם את הכפתורים
+  function drawTimer(force) {
+    const box = document.getElementById('timer');
+    if (!box) return;
+    const t = w.timer;
+    box.hidden = !t;
+    if (!t) return;
+    const ex = w.exercises[t.exIndex];
+    const resting = t.phase === 'rest';
+
+    if (force || box.dataset.phase !== t.phase) {
+      box.dataset.phase = t.phase;
+      box.classList.toggle('is-rest', resting);
+      document.getElementById('timer-label').textContent = resting
+        ? `מנוחה · אחריה סט ${t.set + 1} ב${ex.name}`
+        : `${ex.name} · סט ${t.set + 1}`;
+      document.getElementById('timer-actions').innerHTML = resting
+        ? `<button class="timer-btn" data-timer="minus" aria-label="פחות 15 שניות">−15</button>
+           <button class="timer-btn" data-timer="plus" aria-label="עוד 15 שניות">+15</button>
+           <button class="timer-btn timer-stop" data-timer="stop" aria-label="עצור טיימר">${icon('square')}</button>`
+        : `<button class="btn btn-primary btn-sm" data-timer="set-done">${icon('check')} סט הושלם</button>
+           <button class="timer-btn timer-stop" data-timer="stop" aria-label="עצור טיימר">${icon('square')}</button>`;
+    }
+
+    const seconds = resting
+      ? Math.ceil((t.endsAt - Date.now()) / 1000)
+      : Math.floor((Date.now() - t.startedAt) / 1000);
+    document.getElementById('timer-clock').textContent = fmtClock(seconds);
+  }
+
+  // כפתורי הטיימר (התיבה עוברת לכותרת הקבועה, לכן המאזין עליה ולא על root)
+  root.querySelector('.progress-card').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-timer]');
+    const t = w.timer;
+    if (!btn || !t) return;
+    const action = btn.dataset.timer;
+
+    if (action === 'stop') stopTimer();
+
+    if ((action === 'minus' || action === 'plus') && t.phase === 'rest') {
+      t.endsAt = Math.max(Date.now(), t.endsAt + (action === 'plus' ? 15000 : -15000));
+      setActiveWorkout(w);
+      const ex = w.exercises[t.exIndex];
+      scheduleAlert(t.endsAt, 'נגמרה המנוחה 💪', `${ex.name} · סט ${t.set + 1}`);
+      drawTimer(false);
+    }
+
+    // "סט הושלם" - מסמן את הסט הנוכחי ומתחיל מנוחה
+    if (action === 'set-done' && t.phase === 'set') {
+      w.exercises[t.exIndex].sets[t.set].done = true;
+      setActiveWorkout(w);
+      redrawIndex(t.exIndex);
+      updateProgress(root, w);
+      afterSetDone(t.exIndex);
+    }
+  });
+
+  // שעון שמתעדכן 4 פעמים בשנייה. כשהמנוחה נגמרת - צליל, ומתחיל השעון של הסט הבא
+  const tickId = setInterval(() => {
+    if (!document.body.contains(root)) {
+      clearInterval(tickId); // יצאת ממסך האימון
+      return;
+    }
+    const t = w.timer;
+    if (t && t.phase === 'rest' && Date.now() >= t.endsAt) {
+      setTimer({ exIndex: t.exIndex, phase: 'set', set: t.set, startedAt: t.endsAt });
+      ring();
+      root.querySelector(`.ex[data-ex="${t.exIndex}"] .set-row[data-set="${t.set}"]`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      drawTimer(false);
+    }
+  }, 250);
+  drawTimer(true);
+  if (w.timer) keepAwake();
 
   // מתג "אימון קל" לכל האימון
   root.addEventListener('change', (e) => {
@@ -213,7 +361,7 @@ export function renderWorkout(root) {
     const action = btn.dataset.action;
 
     if (action === 'toggle') {
-      const { ex, j } = where(btn);
+      const { ex, i, j } = where(btn);
       const set = ex.sets[j];
       set.done = !set.done;
       setActiveWorkout(w);
@@ -223,6 +371,14 @@ export function renderWorkout(root) {
       const chip = btn.closest('.ex').querySelector('.ex-head .icon-chip');
       chip.className = `icon-chip chip-${ex.sets.every((s) => s.done) ? 'green' : 'muted'}`;
       updateProgress(root, w);
+      if (set.done) afterSetDone(i);
+    }
+
+    // ▶ / ⏹ בתרגיל
+    if (action === 'ex-play') {
+      const { i } = where(btn);
+      if (w.timer && w.timer.exIndex === i) stopTimer();
+      else startExercise(i);
     }
 
     // כפתור "קל" לתרגיל בודד
@@ -236,12 +392,13 @@ export function renderWorkout(root) {
     // סימון כל הסטים בתרגיל בלחיצה אחת (עם הערכים שכבר מופיעים בהם).
     // אם כולם כבר מסומנים - הלחיצה מבטלת את הסימון
     if (action === 'all-done') {
-      const { ex, exEl } = where(btn);
+      const { ex, i, exEl } = where(btn);
       const markDone = !ex.sets.every((s) => s.done);
       ex.sets.forEach((s) => { s.done = markDone; });
       setActiveWorkout(w);
       redraw(exEl, ex);
       updateProgress(root, w);
+      if (w.timer && w.timer.exIndex === i) stopTimer(); // סימנת הכול - אין יותר מה לתזמן
     }
 
     if (action === 'add-set') {
@@ -275,10 +432,58 @@ export function renderWorkout(root) {
         danger: true,
       });
       if (!ok) return;
+      cancelAlert();
+      releaseAwake();
       setActiveWorkout(null);
       location.hash = '#/today';
     }
   });
+}
+
+// ===== מסך דולק וצליל =====
+
+// המסך לא נכבה כל עוד הטיימר פועל (כך האפליקציה נשארת פעילה בזמן האימון)
+let wakeLock = null;
+async function keepAwake() {
+  try {
+    if (!wakeLock && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch { /* לא נתמך / לא אושר - לא נורא */ }
+}
+function releaseAwake() {
+  wakeLock?.release();
+  wakeLock = null;
+}
+// כשחוזרים לאפליקציה, הטלפון משחרר את "המסך דולק" - מבקשים שוב
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && getActiveWorkout()?.timer) keepAwake();
+});
+
+// צליל בסוף המנוחה. באייפון צליל אפשר להשמיע רק אחרי לחיצה - לכן "מפעילים" אותו בלחיצה על ▶
+let audio = null;
+function unlockSound() {
+  try {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume();
+  } catch { /* אין צליל - לא נורא */ }
+}
+// שלושה צפצופים קצרים
+function ring() {
+  if (!audio) return;
+  const t0 = audio.currentTime;
+  for (let k = 0; k < 3; k++) {
+    const osc = audio.createOscillator();
+    const gain = audio.createGain();
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.0001, t0 + k * 0.25);
+    gain.gain.exponentialRampToValueAtTime(0.5, t0 + k * 0.25 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + k * 0.25 + 0.18);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(t0 + k * 0.25);
+    osc.stop(t0 + k * 0.25 + 0.2);
+  }
 }
 
 // גולל אל הסט הראשון שעוד לא סומן, ומדגיש אותו לרגע
@@ -332,6 +537,8 @@ async function finishWorkout(w) {
       }))
       .filter((ex) => ex.sets.length),
   });
+  cancelAlert(); // אם נשארה מנוחה מתוזמנת - לא צריך יותר התראה
+  releaseAwake();
   setActiveWorkout(null);
   toast('האימון נשמר');
   location.hash = '#/today';
@@ -351,6 +558,9 @@ const exClass = (w, ex) => `card ex ${isLight(w, ex) ? 'is-light' : ''}`;
 function exerciseHtml(ex, w) {
   const p = ex.planned;
   const light = isLight(w, ex);
+  // האם הטיימר רץ על התרגיל הזה
+  const i = w.exercises.indexOf(ex);
+  const t = w.timer && w.timer.exIndex === i ? w.timer : null;
   return `
     <div class="row-card ex-head">
       ${iconChip('dumbbell', ex.sets.every((s) => s.done) ? 'green' : 'muted')}
@@ -358,7 +568,15 @@ function exerciseHtml(ex, w) {
         <div class="card-title">${esc(ex.name)}</div>
         <div class="label">מתוכנן: ${p.sets} סטים × ${p.reps} חזרות${p.weight ? ` · ${fmtNum(p.weight)} ק״ג` : ''}</div>
       </div>
+      <button class="play-btn ${t ? 'is-playing' : ''}" data-action="ex-play"
+              aria-label="${t ? 'עצור טיימר' : 'התחל תרגיל'}">${icon(t ? 'square' : 'play')}</button>
+    </div>
+    <div class="ex-tools">
       ${lightExerciseButton(light, !!w.light)}
+      <div class="rest-stepper">
+        ${icon('timer')}
+        ${stepper({ field: 'rest', value: restOf(ex), step: 15, min: 0, label: 'מנוחה (שנ׳)' })}
+      </div>
     </div>
     ${light ? `
       <div class="light-note small">${icon('feather')} תרגיל קל: מה שתעשה יישמר, אבל לא יושווה ולא ייחשב ירידה</div>`
@@ -371,7 +589,7 @@ function exerciseHtml(ex, w) {
       <span>סט</span><span>משקל (ק״ג)</span><span>חזרות</span>
     </div>
     ${ex.sets.map((s, j) => `
-      <div class="set-grid set-row ${s.done ? 'done' : ''}" data-set="${j}">
+      <div class="set-grid set-row ${s.done ? 'done' : ''} ${t && t.set === j ? `is-${t.phase === 'set' ? 'current' : 'next'}` : ''}" data-set="${j}">
         <button class="set-done" data-action="toggle" aria-label="סט ${j + 1} - סמן כבוצע">${s.done ? icon('check') : j + 1}</button>
         ${stepper({ field: 'weight', value: s.weight, step: 2.5, decimal: true })}
         ${stepper({ field: 'reps', value: s.reps })}

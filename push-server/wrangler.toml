@@ -1,0 +1,19 @@
+# הגדרות השרת ב-Cloudflare. מעלים עם: npx wrangler deploy (מתוך התיקייה הזו)
+name = "fitness-timer"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+# המפתח הציבורי (גם באפליקציה, js/push.js). המפתח הפרטי שמור כסוד: VAPID_PRIVATE_JWK
+VAPID_PUBLIC_KEY = "BIbPMUXuEPXEIGMhe4FQtwWynNdTjeXMA2_cGtgUoIoUJ1o72eY0X-QEPysGubTd0_bxvuvomqVTQCGdPQ2Zk0U"
+VAPID_SUBJECT = "https://tomere1906.github.io/fitness/"
+# רק האפליקציה שלנו יכולה לבקש התראות
+ALLOWED_ORIGINS = "https://tomere1906.github.io,http://127.0.0.1:5500,http://localhost:5500"
+
+[[durable_objects.bindings]]
+name = "TIMERS"
+class_name = "Timer"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Timer"]

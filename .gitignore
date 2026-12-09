@@ -1,0 +1,5 @@
+# קבצים זמניים של כלי ההעלאה ל-Cloudflare
+push-server/.wrangler/
+node_modules/
+# הגדרות מקומיות של כלי בדיקת העיצוב
+.impeccable/

@@ -10,6 +10,17 @@ export function esc(text) {
     .replace(/'/g, '&#39;');
 }
 
+// ===== זמני מנוחה =====
+// זמן מנוחה ברירת מחדל (שניות), לתרגילים שנוצרו לפני שהיה שדה מנוחה
+export const DEFAULT_REST = 90;
+export const restOf = (ex) => (ex?.rest ?? DEFAULT_REST);
+
+// 75 → "1:15"
+export function fmtClock(totalSeconds) {
+  const s = Math.max(0, Math.round(totalSeconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
 // מציג מספר בלי אפסים מיותרים: 40.0 → 40, 42.50 → 42.5
 export function fmtNum(n) {
   return String(Math.round((Number(n) || 0) * 100) / 100);

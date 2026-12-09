@@ -33,6 +33,8 @@ const FILES = [
   './js/history.js',
   './js/backup.js',
   './js/session-edit.js',
+  './js/calendar.js',
+  './js/push.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
@@ -102,3 +104,30 @@ async function cacheFirst(request) {
     return Response.error();
   }
 }
+
+// ===== התראות (Web Push) =====
+// השרת שולח הודעה בסוף המנוחה; מציגים אותה גם כשהטלפון נעול
+self.addEventListener('push', (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { /* הודעה בלי תוכן */ }
+  event.waitUntil(self.registration.showNotification(data.title || 'נגמרה המנוחה 💪', {
+    body: data.body || 'הגיע הזמן לסט הבא',
+    icon: './icons/icon-192.png',
+    tag: 'rest-timer', // התראה חדשה מחליפה את הקודמת
+    renotify: true,
+  }));
+});
+
+// לחיצה על ההתראה: פותחים את האפליקציה במסך האימון
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (windows.length) {
+      await windows[0].focus();
+      windows[0].navigate?.('./#/workout');
+    } else {
+      await self.clients.openWindow('./#/workout');
+    }
+  })());
+});
