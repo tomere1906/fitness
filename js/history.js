@@ -5,6 +5,7 @@ import {
   esc, fmtNum, countLabel, shortDate, longDate, icon, iconChip, backLink, screenHead, emptyCard,
 } from './ui.js';
 import { renderSessionEditor } from './session-edit.js';
+import { renderCalendar, cameFromCalendar, setCameFrom } from './calendar.js';
 
 // אחרי כמה ירידות ברצף מתריעים
 export const DECLINE_ALERT = 2;
@@ -141,11 +142,40 @@ export function renderHistory(root, planId, sessionId, mode) {
 }
 
 // --- רמה 1: סוגי האימונים ---
-function renderPlanList(root, history) {
-  const plans = history.sort((a, b) => lastDate(b).localeCompare(lastDate(a)));
+// מה מוצג בלשונית: לוח שנה או רשימה לפי סוג אימון. נשמר כל עוד האפליקציה פתוחה
+let historyView = 'calendar';
 
+function renderPlanList(root, history) {
   root.innerHTML = `
     ${screenHead('היסטוריה', 'עקביות היא המטרה: האם אתה שומר על הביצועים?')}
+    <div class="segmented" role="tablist">
+      <button data-hview="calendar" role="tab">${icon('calendar-days')} לוח שנה</button>
+      <button data-hview="plans" role="tab">${icon('list')} לפי אימון</button>
+    </div>
+    <div class="screen-body"></div>
+  `;
+  const body = root.querySelector('.screen-body');
+
+  const draw = () => {
+    root.querySelectorAll('[data-hview]').forEach((b) => b.classList.toggle('active', b.dataset.hview === historyView));
+    if (historyView === 'calendar') renderCalendar(body);
+    else body.innerHTML = plansListHtml(history);
+  };
+
+  root.addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-hview]');
+    if (tab) {
+      historyView = tab.dataset.hview;
+      draw();
+    }
+  });
+  draw();
+}
+
+// הרשימה לפי סוג אימון
+function plansListHtml(history) {
+  const plans = history.sort((a, b) => lastDate(b).localeCompare(lastDate(a)));
+  return `
     ${plans.length
       ? plans.map((p) => `
         <a class="card row-card" href="#/history/${encodeURIComponent(p.planId)}">
@@ -167,6 +197,7 @@ function renderPlanList(root, history) {
 function renderPlanSessions(root, history, planId) {
   const plan = history.find((p) => p.planId === planId);
   if (!plan) return notFound(root);
+  setCameFrom('plans'); // מכאן, "חזרה" מאימון תחזיר לרשימה הזו
 
   root.innerHTML = `
     ${backLink('#/history', 'היסטוריה')}
@@ -193,7 +224,9 @@ function renderSession(root, history, planId, sessionId) {
   if (!session) return notFound(root);
 
   root.innerHTML = `
-    ${backLink(`#/history/${encodeURIComponent(planId)}`, esc(plan.name))}
+    ${cameFromCalendar()
+      ? backLink('#/history', 'לוח שנה')
+      : backLink(`#/history/${encodeURIComponent(planId)}`, esc(plan.name))}
     ${screenHead(longDate(session.date), `${esc(plan.name)}${session.light ? ' · אימון קל' : ''}`)}
     <a class="btn btn-dashed btn-block edit-session-btn" href="#/history/${encodeURIComponent(planId)}/${session.id}/edit">
       ${icon('pencil')} ערוך את האימון
