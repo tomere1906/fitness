@@ -5,7 +5,7 @@ import {
 } from './storage.js';
 import {
   esc, fmtNum, toast, stepper, bindSteppers, shortDate, icon, iconChip, screenHead, emptyCard, confirmDialog, alertDialog, choiceDialog,
-  lightToggleCard, lightExerciseButton, restOf, betweenRestOf, fmtClock,
+  lightToggleCard, lightExerciseButton, restOf, betweenRestOf, fmtClock, fmtDuration,
 } from './ui.js';
 import { currentDeclineStreak, DECLINE_ALERT } from './history.js';
 import { enablePush, scheduleAlert, cancelAlert } from './push.js';
@@ -165,7 +165,7 @@ export function renderWorkout(root) {
   refreshFromHistory(w);
 
   root.innerHTML = `
-    ${screenHead(esc(w.planName), 'אימון בתהליך · הכול נשמר תוך כדי')}
+    ${screenHead(esc(w.planName), `אימון בתהליך · <span id="elapsed">${fmtDuration(elapsedSeconds(w))}</span>`)}
     <div class="card progress-card head-extra">
       <div class="progress-top">
         <span class="label">התקדמות</span>
@@ -412,6 +412,8 @@ export function renderWorkout(root) {
       clearInterval(tickId); // יצאת ממסך האימון
       return;
     }
+    const elapsed = document.getElementById('elapsed');
+    if (elapsed) elapsed.textContent = fmtDuration(elapsedSeconds(w));
     const t = w.timer;
     if (t && t.phase === 'rest' && Date.now() >= t.endsAt) {
       setTimer({ exIndex: t.exIndex, phase: 'set', set: t.set, startedAt: t.endsAt, guessed: !!t.between });
@@ -578,6 +580,9 @@ function jumpToFirstOpenSet() {
   row.classList.add('highlight');
 }
 
+// כמה שניות עברו מאז "התחל אימון"
+const elapsedSeconds = (w) => Math.max(0, Math.round((Date.now() - new Date(w.startedAt)) / 1000));
+
 async function finishWorkout(w) {
   const all = w.exercises.flatMap((ex) => ex.sets);
   const done = all.filter((s) => s.done).length;
@@ -604,11 +609,13 @@ async function finishWorkout(w) {
     if (choice !== 'save') return;
   }
 
+  const duration = elapsedSeconds(w);
   addSession({
     id: newId(),
     planId: w.planId,
     planName: w.planName,
     date: w.startedAt,
+    duration,
     light: !!w.light, // אימון קל - לא נכנס להשוואות
     exercises: w.exercises
       .map((ex) => ({
@@ -622,7 +629,7 @@ async function finishWorkout(w) {
   cancelAlert(); // אם נשארה מנוחה מתוזמנת - לא צריך יותר התראה
   releaseAwake();
   setActiveWorkout(null);
-  toast('האימון נשמר');
+  toast(`האימון נשמר · ${fmtDuration(duration)}`);
   location.hash = '#/today';
 }
 

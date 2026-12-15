@@ -134,7 +134,9 @@ export function setActiveWorkout(workout) {
 }
 
 // ===== אימונים שבוצעו =====
-// { id, planId, planName, date, exercises: [{ name, planned: { sets, reps, weight }, sets: [{ weight, reps }] }] }
+// { id, planId, planName, date, duration, exercises:
+// (duration = משך האימון בשניות. null אם נמחק, חסר באימונים ישנים)
+//   exercises: [{ name, planned: { sets, reps, weight }, sets: [{ weight, reps }] }] }
 // (planned קיים רק באימונים שנשמרו מאז שהתחלנו לשמור את התכנון)
 
 export function getSessions() {

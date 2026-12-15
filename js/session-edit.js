@@ -3,7 +3,7 @@
 // כל שינוי נשמר מיד, וההיסטוריה (מגמות, השוואה לתכנון) מתעדכנת לבד.
 import { getSession, deleteSession, save } from './storage.js';
 import {
-  esc, icon, iconChip, backLink, screenHead, emptyCard, longDate, stepper, bindSteppers, confirmDialog,
+  esc, icon, iconChip, backLink, screenHead, emptyCard, longDate, fmtDuration, stepper, bindSteppers, confirmDialog,
   lightToggleCard, lightExerciseButton,
 } from './ui.js';
 
@@ -20,6 +20,15 @@ export function renderSessionEditor(root, planId, sessionId) {
   root.innerHTML = `
     ${backLink(viewHref, 'חזרה לאימון')}
     ${screenHead('עריכת אימון', `${longDate(session.date)} · ${esc(session.planName)}`)}
+    ${session.duration != null ? `
+      <div class="card row-card" id="duration-card">
+        ${iconChip('timer', 'muted')}
+        <div class="grow">
+          <div class="label">משך האימון</div>
+          <div class="card-title">${fmtDuration(session.duration)}</div>
+        </div>
+        <button class="btn btn-danger btn-sm" data-action="delete-duration">${icon('trash-2')} מחק זמן</button>
+      </div>` : ''}
     ${lightToggleCard(!!session.light)}
     <div id="ex-list"></div>
     <div class="footer-actions">
@@ -97,6 +106,20 @@ export function renderSessionEditor(root, planId, sessionId) {
     }
     save();
     draw();
+  });
+
+  // מחיקת זמן האימון בלבד (למשל כששכחת לסגור את האימון)
+  root.querySelector('[data-action="delete-duration"]')?.addEventListener('click', async () => {
+    const ok = await confirmDialog({
+      title: 'למחוק את זמן האימון?',
+      message: 'רק הזמן יימחק. התרגילים, הסטים והמשקלים יישארו.',
+      confirmText: 'מחק זמן',
+      danger: true,
+    });
+    if (!ok) return;
+    session.duration = null;
+    save();
+    root.querySelector('#duration-card').remove();
   });
 
   // מתג "אימון קל" לכל האימון

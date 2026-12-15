@@ -18,6 +18,13 @@ export const restOf = (ex) => (ex?.rest ?? DEFAULT_REST);
 export const DEFAULT_BETWEEN_REST = 120;
 export const betweenRestOf = (plan) => (plan?.betweenRest ?? DEFAULT_BETWEEN_REST);
 
+// משך אימון, משניות: 3120 → "52 דק׳", 4320 → "1:12 שעות"
+export function fmtDuration(seconds) {
+  const min = Math.floor(seconds / 60);
+  if (min < 1) return 'פחות מדקה';
+  return min < 60 ? `${min} דק׳` : `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')} שעות`;
+}
+
 // 75 → "1:15"
 export function fmtClock(totalSeconds) {
   const s = Math.max(0, Math.round(totalSeconds));

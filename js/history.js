@@ -2,7 +2,7 @@
 // המטרה: לראות שאתה עקבי, ולזהות תרגיל שיורד כמה פעמים ברצף.
 import { getSessionsByDate, getPlan, exerciseKey } from './storage.js';
 import {
-  esc, fmtNum, countLabel, shortDate, longDate, icon, iconChip, backLink, screenHead, emptyCard,
+  esc, fmtNum, countLabel, shortDate, longDate, fmtDuration, icon, iconChip, backLink, screenHead, emptyCard,
 } from './ui.js';
 import { renderSessionEditor } from './session-edit.js';
 import { renderCalendar, cameFromCalendar, setCameFrom } from './calendar.js';
@@ -75,6 +75,7 @@ export function getPlanHistory() {
       id: session.id,
       date: session.date,
       light: !!session.light,
+      duration: session.duration ?? null,
       exercises: session.exercises.map((ex) => {
         const key = exerciseKey(ex.name);
         const prev = plan.last.get(key);
@@ -207,6 +208,7 @@ function renderPlanSessions(root, history, planId) {
         ${s.light ? iconChip('feather', 'cyan') : iconChip('calendar', 'muted')}
         <div class="grow">
           <div class="card-title">${longDate(s.date)}</div>
+          ${s.duration !== null ? `<div class="label duration">${icon('timer')} ${fmtDuration(s.duration)}</div>` : ''}
           ${s.light
             ? `<div class="small summary-line"><span class="tag tag-cyan">אימון קל</span> <span class="muted">לא נכנס להשוואות</span></div>`
             : `<div class="small summary-line"><span class="muted">מול התכנון:</span> ${planSummary(s)}</div>
@@ -227,7 +229,7 @@ function renderSession(root, history, planId, sessionId) {
     ${cameFromCalendar()
       ? backLink('#/history', 'לוח שנה')
       : backLink(`#/history/${encodeURIComponent(planId)}`, esc(plan.name))}
-    ${screenHead(longDate(session.date), `${esc(plan.name)}${session.light ? ' · אימון קל' : ''}`)}
+    ${screenHead(longDate(session.date), `${esc(plan.name)}${session.light ? ' · אימון קל' : ''}${session.duration !== null ? ` · ${fmtDuration(session.duration)}` : ''}`)}
     <a class="btn btn-dashed btn-block edit-session-btn" href="#/history/${encodeURIComponent(planId)}/${session.id}/edit">
       ${icon('pencil')} ערוך את האימון
     </a>

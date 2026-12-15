@@ -2,7 +2,7 @@
 // יום שבו התאמנת מסומן בעיגול צבוע: ירוק = אימון רגיל, תכלת = אימון קל.
 // לחיצה על יום פותחת את האימון שעשית בו.
 import { getSessionsByDate, dateKey } from './storage.js';
-import { esc, icon, iconChip, longDate, countLabel, choiceDialog } from './ui.js';
+import { esc, icon, iconChip, longDate, fmtDuration, countLabel, choiceDialog } from './ui.js';
 
 const WEEKDAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 
@@ -92,7 +92,7 @@ export function renderCalendar(container) {
           ${s.light ? iconChip('feather', 'cyan') : iconChip('dumbbell', 'green')}
           <div class="grow">
             <div class="card-title">${esc(s.planName)}</div>
-            <div class="label">${longDate(s.date)}${s.light ? ' · אימון קל' : ''}</div>
+            <div class="label">${longDate(s.date)}${s.light ? ' · אימון קל' : ''}${s.duration != null ? ` · ${fmtDuration(s.duration)}` : ''}</div>
           </div>
           <span class="chevron">${icon('chevron-left')}</span>
         </a>`).join('')}
