@@ -92,7 +92,7 @@ export function renderCalendar(container) {
           ${s.light ? iconChip('feather', 'cyan') : iconChip('dumbbell', 'green')}
           <div class="grow">
             <div class="card-title">${esc(s.planName)}</div>
-            <div class="label">${longDate(s.date)}${s.light ? ' · אימון קל' : ''}${s.duration != null ? ` · ${fmtDuration(s.duration)}` : ''}</div>
+            <div class="label cal-session-info">${longDate(s.date)}${s.light ? ' · אימון קל' : ''}${s.duration != null ? ` · ${fmtDuration(s.duration)}` : ''}</div>
           </div>
           <span class="chevron">${icon('chevron-left')}</span>
         </a>`).join('')}

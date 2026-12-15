@@ -78,11 +78,12 @@ export function backLink(href, text) {
 }
 
 // כותרת מסך: כותרת גדולה + שורת משנה
-export function screenHead(title, subtitle = '') {
+// big = שורת משנה גדולה ובהירה יותר (למשל סוג האימון ומשך האימון)
+export function screenHead(title, subtitle = '', big = false) {
   return `
     <header class="screen-head">
       <h1>${title}</h1>
-      ${subtitle ? `<div class="subtitle">${subtitle}</div>` : ''}
+      ${subtitle ? `<div class="subtitle ${big ? 'subtitle-big' : ''}">${subtitle}</div>` : ''}
     </header>`;
 }
 

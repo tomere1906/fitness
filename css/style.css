@@ -919,8 +919,10 @@ button.cal-day:active { transform: scale(0.88); }
 .dialog-actions .btn { flex-shrink: 0; }
 
 /* ===== משך האימון ===== */
-.duration { display: flex; align-items: center; gap: 5px; }
-.duration .icon { width: 15px; height: 15px; }
+.subtitle-big { font-size: 20px; font-weight: 600; color: #c3cad6; margin-top: 4px; }
+.duration { display: flex; align-items: center; gap: 5px; font-size: 17px; }
+.duration .icon { width: 17px; height: 17px; }
+.cal-session-info { font-size: 16px; }
 #duration-card .btn { flex-shrink: 0; padding: 0 14px; }
 #duration-card .btn[hidden] { display: none; }
 .time-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }

@@ -229,7 +229,7 @@ function renderSession(root, history, planId, sessionId) {
     ${cameFromCalendar()
       ? backLink('#/history', 'לוח שנה')
       : backLink(`#/history/${encodeURIComponent(planId)}`, esc(plan.name))}
-    ${screenHead(longDate(session.date), `${esc(plan.name)}${session.light ? ' · אימון קל' : ''}${session.duration !== null ? ` · ${fmtDuration(session.duration)}` : ''}`)}
+    ${screenHead(longDate(session.date), `${esc(plan.name)}${session.light ? ' · אימון קל' : ''}${session.duration !== null ? ` · ${fmtDuration(session.duration)}` : ''}`, true)}
     <a class="btn btn-dashed btn-block edit-session-btn" href="#/history/${encodeURIComponent(planId)}/${session.id}/edit">
       ${icon('pencil')} ערוך את האימון
     </a>

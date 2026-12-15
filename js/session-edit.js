@@ -40,7 +40,7 @@ export function renderSessionEditor(root, planId, sessionId) {
   const viewHref = `${listHref}/${sessionId}`;
   root.innerHTML = `
     ${backLink(viewHref, 'חזרה לאימון')}
-    ${screenHead('עריכת אימון', `${longDate(session.date)} · ${esc(session.planName)}`)}
+    ${screenHead('עריכת אימון', `${longDate(session.date)} · ${esc(session.planName)}`, true)}
     <div class="card" id="duration-card">
       <div class="row-card">
         ${iconChip('timer', 'muted')}

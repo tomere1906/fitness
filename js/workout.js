@@ -165,7 +165,7 @@ export function renderWorkout(root) {
   refreshFromHistory(w);
 
   root.innerHTML = `
-    ${screenHead(esc(w.planName), `אימון בתהליך · <span id="elapsed">${fmtDuration(elapsedSeconds(w))}</span>`)}
+    ${screenHead(esc(w.planName), `אימון בתהליך · <span id="elapsed">${fmtDuration(elapsedSeconds(w))}</span>`, true)}
     <div class="card progress-card head-extra">
       <div class="progress-top">
         <span class="label">התקדמות</span>
