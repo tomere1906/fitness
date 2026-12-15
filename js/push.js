@@ -50,6 +50,13 @@ async function currentSubscription() {
   return reg ? reg.pushManager.getSubscription() : null;
 }
 
+// הבקשות נשלחות אחת אחרי השנייה, כדי שיגיעו לשרת לפי הסדר (למשל בלחיצות מהירות על +15)
+let queue = Promise.resolve();
+function inOrder(task) {
+  queue = queue.then(task, task);
+  return queue;
+}
+
 async function post(path, body) {
   try {
     await fetch(PUSH_SERVER + path, {
@@ -63,13 +70,17 @@ async function post(path, body) {
 }
 
 // "שלח לי התראה בזמן at" (מילישניות). קריאה חדשה מחליפה את הקודמת
-export async function scheduleAlert(at, title, body) {
-  const sub = await currentSubscription();
-  if (sub) await post('/schedule', { subscription: sub.toJSON(), at, title, body });
+export function scheduleAlert(at, title, body) {
+  return inOrder(async () => {
+    const sub = await currentSubscription();
+    if (sub) await post('/schedule', { subscription: sub.toJSON(), at, title, body });
+  });
 }
 
 // ביטול ההתראה שתוזמנה (למשל כשעוצרים את הטיימר)
-export async function cancelAlert() {
-  const sub = await currentSubscription();
-  if (sub) await post('/cancel', { endpoint: sub.endpoint });
+export function cancelAlert() {
+  return inOrder(async () => {
+    const sub = await currentSubscription();
+    if (sub) await post('/cancel', { endpoint: sub.endpoint });
+  });
 }

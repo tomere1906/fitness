@@ -270,10 +270,6 @@ export function renderWorkout(root) {
     const i = nextExercise();
     if (i === -1) return;
     const rest = betweenRestOf(w);
-    if (!rest) {
-      startExercise(i);
-      return;
-    }
     unlockSound();
     const asked = enablePush(); // בפעם הראשונה: האייפון שואל אם לאשר התראות
     setTimer({
@@ -321,9 +317,11 @@ export function renderWorkout(root) {
     const ex = w.exercises[i];
     const j = ex.sets.findIndex((s) => !s.done);
     if (j === -1) {
-      // זה היה הסט האחרון. את התרגיל הבא מתחילים בעצמך, עם ▶
-      stopTimer();
+      // זה היה הסט האחרון בתרגיל: המנוחה לפני התרגיל הבא מתחילה לבד
+      // (אלא אם זה היה התרגיל האחרון, או שקבעת בתוכנית 0 שניות)
       toast(`${ex.name}: כל הסטים בוצעו`);
+      if (betweenRestOf(w) && nextExercise() !== -1) startBetweenRest();
+      else stopTimer();
       return;
     }
     const rest = restOf(ex);
@@ -343,7 +341,7 @@ export function renderWorkout(root) {
     const t = w.timer;
     box.hidden = !t;
     const betweenBtn = document.getElementById('between-btn');
-    const next = t ? -1 : nextExercise();
+    const next = t || !betweenRestOf(w) ? -1 : nextExercise();
     betweenBtn.hidden = next === -1;
     if (next !== -1 && (force || !betweenBtn.innerHTML)) {
       betweenBtn.innerHTML = `${icon('timer')} מנוחה בין תרגילים · ${fmtClock(betweenRestOf(w))}`;
@@ -482,7 +480,7 @@ export function renderWorkout(root) {
       setActiveWorkout(w);
       redraw(exEl, ex);
       updateProgress(root, w);
-      if (w.timer && w.timer.exIndex === i) stopTimer(); // סימנת הכול - אין יותר מה לתזמן
+      if (markDone) afterSetDone(i); // אם הטיימר על התרגיל הזה - עוברים למנוחה לפני הבא
     }
 
     if (action === 'add-set') {
