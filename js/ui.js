@@ -14,6 +14,9 @@ export function esc(text) {
 // זמן מנוחה ברירת מחדל (שניות), לתרגילים שנוצרו לפני שהיה שדה מנוחה
 export const DEFAULT_REST = 90;
 export const restOf = (ex) => (ex?.rest ?? DEFAULT_REST);
+// מנוחה בין תרגילים (שניות) - נקבעת לכל תוכנית
+export const DEFAULT_BETWEEN_REST = 120;
+export const betweenRestOf = (plan) => (plan?.betweenRest ?? DEFAULT_BETWEEN_REST);
 
 // 75 → "1:15"
 export function fmtClock(totalSeconds) {

@@ -856,7 +856,7 @@ button.cal-day:active { transform: scale(0.88); }
 }
 .timer[hidden] { display: none; }
 .timer-main { min-width: 0; }
-.timer-label { font-size: 13px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.timer-label { font-size: 13px; line-height: 1.3; color: var(--text-dim); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .timer-clock { font-size: 32px; font-weight: 800; line-height: 1.1; direction: ltr; text-align: right; font-variant-numeric: tabular-nums; }
 .timer.is-rest .timer-clock { color: var(--cyan); }
 .timer-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
@@ -908,3 +908,12 @@ button.cal-day:active { transform: scale(0.88); }
 /* הסט שבביצוע (שעון רץ) / הסט הבא (במנוחה) */
 .set-row.is-current { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .set-row.is-next { background: var(--cyan-soft); }
+.between-btn { margin-top: 12px; min-height: 46px; }
+.between-btn[hidden] { display: none; }
+/* שם התרגיל הבא + "החלף" (כשעושים סדר אחר מהתוכנית) */
+.timer-swap { min-height: 32px; text-align: start; color: var(--text); font-weight: 600; }
+.timer-swap b { color: var(--cyan); margin-inline-start: 4px; text-decoration: underline; text-underline-offset: 3px; }
+/* חלון עם הרבה אפשרויות נגלל ולא יוצא מהמסך */
+.dialog { max-height: 100%; }
+.dialog-actions { overflow-y: auto; flex-shrink: 1; min-height: 0; }
+.dialog-actions .btn { flex-shrink: 0; }
