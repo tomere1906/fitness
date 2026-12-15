@@ -7,6 +7,27 @@ import {
   lightToggleCard, lightExerciseButton,
 } from './ui.js';
 
+// שעה מתוך תאריך: "18:30"
+function clockTime(date) {
+  const d = new Date(date);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+// משך האימון (בשניות) לפי שעת סיום "19:40", או null אם השעה לא הגיונית.
+// שעה שלפני ההתחלה נחשבת ליום שאחרי (אימון שעבר את חצות) - אבל רק אם יוצא אימון של עד 6 שעות
+function durationUntil(startDate, endTime) {
+  const start = new Date(startDate);
+  start.setSeconds(0, 0);
+  const [h, m] = endTime.split(':').map(Number);
+  const end = new Date(start);
+  end.setHours(h, m);
+  if (end < start) {
+    end.setDate(end.getDate() + 1);
+    if (end - start > 6 * 3600 * 1000) return null;
+  }
+  return Math.round((end - start) / 1000);
+}
+
 export function renderSessionEditor(root, planId, sessionId) {
   const listHref = `#/history/${encodeURIComponent(planId)}`;
   const session = getSession(sessionId);
@@ -20,15 +41,27 @@ export function renderSessionEditor(root, planId, sessionId) {
   root.innerHTML = `
     ${backLink(viewHref, 'חזרה לאימון')}
     ${screenHead('עריכת אימון', `${longDate(session.date)} · ${esc(session.planName)}`)}
-    ${session.duration != null ? `
-      <div class="card row-card" id="duration-card">
+    <div class="card" id="duration-card">
+      <div class="row-card">
         ${iconChip('timer', 'muted')}
         <div class="grow">
           <div class="label">משך האימון</div>
-          <div class="card-title">${fmtDuration(session.duration)}</div>
+          <div class="card-title" id="duration-text"></div>
         </div>
         <button class="btn btn-danger btn-sm" data-action="delete-duration">${icon('trash-2')} מחק זמן</button>
-      </div>` : ''}
+      </div>
+      <div class="time-row">
+        <div>
+          <div class="field-label">התחלה</div>
+          <div class="time-start">${clockTime(session.date)}</div>
+        </div>
+        <label>
+          <span class="field-label">שעת סיום</span>
+          <input type="time" class="input time-input" id="end-time">
+        </label>
+      </div>
+      <div class="time-error small" id="time-error" hidden></div>
+    </div>
     ${lightToggleCard(!!session.light)}
     <div id="ex-list"></div>
     <div class="footer-actions">
@@ -119,8 +152,38 @@ export function renderSessionEditor(root, planId, sessionId) {
     if (!ok) return;
     session.duration = null;
     save();
-    root.querySelector('#duration-card').remove();
+    showDuration();
   });
+
+  // משך האימון ושעת הסיום
+  const endInput = root.querySelector('#end-time');
+  const timeError = root.querySelector('#time-error');
+  function showDuration() {
+    const measured = session.duration != null;
+    root.querySelector('#duration-text').textContent = measured ? fmtDuration(session.duration) : 'לא נמדד';
+    root.querySelector('[data-action="delete-duration"]').hidden = !measured;
+    endInput.value = measured ? clockTime(new Date(session.date).getTime() + session.duration * 1000) : '';
+    timeError.hidden = true;
+  }
+  showDuration();
+
+  // שינוי שעת הסיום מחשב מחדש את המשך. בזמן שבוחרים שעה לא נוגעים בשדה עצמו
+  // (באייפון האירוע מגיע על כל סיבוב של הגלגל), ושעה לא הגיונית לא נשמרת
+  endInput.addEventListener('input', () => {
+    if (!endInput.value) return;
+    const duration = durationUntil(session.date, endInput.value);
+    timeError.hidden = duration !== null;
+    if (duration === null) {
+      timeError.textContent = `שעת הסיום צריכה להיות אחרי ההתחלה (${clockTime(session.date)})`;
+      return;
+    }
+    session.duration = duration;
+    save();
+    root.querySelector('#duration-text').textContent = fmtDuration(duration);
+    root.querySelector('[data-action="delete-duration"]').hidden = false;
+  });
+  // יצאת מהשדה עם שעה לא תקינה או ריקה - חוזרים למה ששמור
+  endInput.addEventListener('blur', showDuration);
 
   // מתג "אימון קל" לכל האימון
   root.addEventListener('change', (e) => {

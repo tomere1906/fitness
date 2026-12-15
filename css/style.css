@@ -922,3 +922,11 @@ button.cal-day:active { transform: scale(0.88); }
 .duration { display: flex; align-items: center; gap: 5px; }
 .duration .icon { width: 15px; height: 15px; }
 #duration-card .btn { flex-shrink: 0; padding: 0 14px; }
+#duration-card .btn[hidden] { display: none; }
+.time-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+.time-start, .time-input { min-height: 52px; font-size: 20px; font-weight: 700; direction: ltr; text-align: center; }
+.time-start { display: grid; place-items: center; color: var(--text-dim); }
+.time-input { display: block; min-width: 0; }
+.time-input::-webkit-date-and-time-value { text-align: center; }
+.time-input::-webkit-calendar-picker-indicator { filter: invert(0.7); }
+.time-error { color: var(--warn); margin-top: 10px; }
