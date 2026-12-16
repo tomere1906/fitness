@@ -6,6 +6,7 @@ import {
   countLabel, longDate, toast, icon, iconChip, screenHead, confirmDialog, alertDialog, stepper, bindSteppers,
 } from './ui.js';
 import { APP_VERSION } from './version.js';
+import { buttonUrl } from './remote.js';
 
 // אחרי כמה ימים בלי גיבוי מציגים תזכורת
 const REMIND_AFTER_DAYS = 7;
@@ -32,6 +33,23 @@ export function renderSettings(root) {
       ${stepper({ field: 'rest', value: getSettings().rest, step: 15, min: 0, label: 'בין סטים' })}
       ${stepper({ field: 'betweenRest', value: getSettings().betweenRest, step: 15, min: 0, label: 'בין תרגילים' })}
       <div class="label rest-note">תרגיל או אימון שקבעת להם זמן משלהם בתוכנית לא ישתנו.</div>
+    </div>
+
+    <div class="card" id="button-settings">
+      <div class="row-card">
+        ${iconChip('zap', 'orange')}
+        <div class="grow">
+          <div class="card-title">כפתור "סיימתי סט"</div>
+          <div class="label">מסמן סט ומתחיל מנוחה בלי לפתוח את הטלפון</div>
+        </div>
+      </div>
+      <ol class="label steps">
+        <li>העתק את הכתובת האישית שלך.</li>
+        <li>בקיצורי דרך, הדבק אותה בפעולה "קבלת תוכן של URL".</li>
+        <li>בחר את הקיצור בכפתור הפעולה, או בהקשה על הגב.</li>
+      </ol>
+      <button class="btn btn-block" data-action="copy-button-url">${icon('zap')} העתק כתובת</button>
+      <div class="label rest-note">הכתובת סודית: מי שיש לו אותה יכול לסמן סטים באימון שלך.</div>
     </div>
 
     <div class="card">
@@ -72,6 +90,15 @@ export function renderSettings(root) {
   `;
 
   bindSteppers(root.querySelector('#rest-settings'), (el, value) => setSetting(el.dataset.field, value));
+
+  root.querySelector('[data-action="copy-button-url"]').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(buttonUrl());
+      toast('הכתובת הועתקה');
+    } catch {
+      alertDialog('העתק את הכתובת', buttonUrl());
+    }
+  });
 
   const fileInput = root.querySelector('#import-file');
 

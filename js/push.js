@@ -1,12 +1,12 @@
 // התראות גם כשהטלפון נעול (Web Push).
 //
 // אפליקציית אינטרנט לא יכולה לתזמן התראה בעצמה כשהיא ברקע - אפל עוצרת אותה.
-// לכן היא מבקשת משרת קטן (ב-Cloudflare, בתיקייה push-server): "שלח לי התראה בשעה X".
+// לכן שרת קטן (ב-Cloudflare, בתיקייה push-server) יודע מתי המנוחה נגמרת (ראה js/remote.js).
 // השרת שולח את ההתראה דרך אפל, והטלפון מציג אותה גם כשהוא נעול.
 // עובד באייפון עם iOS 16.4 ומעלה, רק באפליקציה שהוספה למסך הבית.
 
 // כתובת השרת והמפתח הציבורי שלו (המפתח הפרטי שמור רק בשרת)
-const PUSH_SERVER = 'https://fitness-timer.tomere-fitness.workers.dev';
+export const PUSH_SERVER = 'https://fitness-timer.tomere-fitness.workers.dev';
 const VAPID_PUBLIC_KEY = 'BIbPMUXuEPXEIGMhe4FQtwWynNdTjeXMA2_cGtgUoIoUJ1o72eY0X-QEPysGubTd0_bxvuvomqVTQCGdPQ2Zk0U';
 
 export function pushSupported() {
@@ -44,7 +44,7 @@ export async function enablePush() {
   }
 }
 
-async function currentSubscription() {
+export async function currentSubscription() {
   if (!pushSupported() || Notification.permission !== 'granted') return null;
   const reg = await registration();
   return reg ? reg.pushManager.getSubscription() : null;
@@ -52,7 +52,7 @@ async function currentSubscription() {
 
 // הבקשות נשלחות אחת אחרי השנייה, כדי שיגיעו לשרת לפי הסדר (למשל בלחיצות מהירות על +15)
 let queue = Promise.resolve();
-function inOrder(task) {
+export function inOrder(task) {
   queue = queue.then(task, task);
   return queue;
 }
@@ -70,33 +70,22 @@ export async function takeAlertTap() {
   }
 }
 
-async function post(path, body) {
+// שולח בקשה לשרת ומחזיר את התשובה, או null אם לא הצליח
+export async function post(path, body) {
   try {
-    await fetch(PUSH_SERVER + path, {
+    const res = await fetch(PUSH_SERVER + path, {
       method: 'POST',
       // טקסט רגיל חוסך לדפדפן בקשת הכנה, ו-keepalive נותן לבקשה להסתיים
       // גם אם נעלת את הטלפון מיד אחרי הלחיצה
       headers: { 'Content-Type': 'text/plain' },
       keepalive: true,
+      signal: AbortSignal.timeout(5000), // קליטה גרועה: לא נתקעים
       body: JSON.stringify(body),
     });
+    return res.ok ? await res.json() : null;
   } catch (err) {
     console.warn('השרת לא זמין (אולי אין אינטרנט)', err);
+    return null;
   }
 }
 
-// "שלח לי התראה בזמן at" (מילישניות). קריאה חדשה מחליפה את הקודמת
-export function scheduleAlert(at, title, body) {
-  return inOrder(async () => {
-    const sub = await currentSubscription();
-    if (sub) await post('/schedule', { subscription: sub.toJSON(), at, title, body });
-  });
-}
-
-// ביטול ההתראה שתוזמנה (למשל כשעוצרים את הטיימר)
-export function cancelAlert() {
-  return inOrder(async () => {
-    const sub = await currentSubscription();
-    if (sub) await post('/cancel', { endpoint: sub.endpoint });
-  });
-}

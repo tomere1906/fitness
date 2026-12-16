@@ -949,3 +949,7 @@ button.cal-day:active { transform: scale(0.88); }
 
 /* כפתור "בטל" בתוך הודעה קופצת */
 .toast-action { min-height: 44px; margin: -10px 0; padding: 0 6px; color: var(--accent); font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ===== הגדרות: כפתור "סיימתי סט" ===== */
+.steps { margin: 14px 0; padding-inline-start: 22px; line-height: 1.7; }
+.dialog-text { overflow-wrap: anywhere; }

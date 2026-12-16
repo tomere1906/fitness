@@ -8,7 +8,9 @@ import {
   lightToggleCard, lightExerciseButton, fmtClock, fmtDuration, fmtStopwatch,
 } from './ui.js';
 import { currentDeclineStreak, DECLINE_ALERT } from './history.js';
-import { enablePush, scheduleAlert, cancelAlert } from './push.js';
+import { enablePush } from './push.js';
+import { syncWorkout, pullWorkout, onRemoteChange } from './remote.js';
+import { openSet, nextExercise, betweenTimer, timerAfterSet, restEnded, alertBody } from './timer-logic.js';
 
 // ===== התחלת אימון מתוך תוכנית =====
 export async function startWorkout(planId) {
@@ -235,7 +237,8 @@ export function renderWorkout(root) {
   };
 
   // ===== טיימר =====
-  // w.timer = { exIndex, set, phase: 'set' (סט בביצוע, שעון עולה) | 'rest' (מנוחה, ספירה לאחור), startedAt | endsAt }
+  // w.timer מתואר ב-js/timer-logic.js, ושם גם הכללים. כל שמירה של האימון נשלחת גם לשרת,
+  // והוא שולח את ההתראה בסוף המנוחה (js/remote.js).
   // הזמנים נשמרים כשעה מדויקת (ולא "כמה נשאר"), כך שהטיימר נכון גם אחרי שהאפליקציה הייתה ברקע
 
   function setTimer(next) {
@@ -248,10 +251,7 @@ export function renderWorkout(root) {
     if (next) keepAwake(); else releaseAwake();
   }
 
-  function stopTimer() {
-    cancelAlert();
-    setTimer(null);
-  }
+  const stopTimer = () => setTimer(null);
 
   // ▶ בתרגיל: מתחילים את הסט הראשון שעוד לא בוצע
   function startExercise(i) {
@@ -262,36 +262,15 @@ export function renderWorkout(root) {
       return;
     }
     unlockSound();
-    enablePush(); // בפעם הראשונה: האייפון שואל אם לאשר התראות
-    cancelAlert();
+    enablePush().then(syncWorkout); // בפעם הראשונה: האייפון שואל אם לאשר התראות
     setTimer({ exIndex: i, phase: 'set', set: j, startedAt: Date.now() });
-  }
-
-  // התרגיל הבא: הראשון אחרי התרגיל האחרון שעשית שיש בו סט פתוח (ובסוף הרשימה חוזרים להתחלה).
-  // מחזיר -1 אם עוד לא עשית כלום, או שהכול כבר בוצע
-  function nextExercise() {
-    const n = w.exercises.length;
-    if (!w.exercises.some((ex) => ex.sets.some((s) => s.done))) return -1;
-    const last = w.lastExIndex ?? w.exercises.findLastIndex((ex) => ex.sets.some((s) => s.done));
-    for (let k = 1; k <= n; k++) {
-      const i = (last + k) % n;
-      if (w.exercises[i].sets.some((s) => !s.done)) return i;
-    }
-    return -1;
   }
 
   // מנוחה בין תרגילים: בסופה נשלחת התראה, והשעון של התרגיל הבא מתחיל לבד
   function startBetweenRest() {
-    const i = nextExercise();
-    if (i === -1) return;
-    const rest = betweenRestOf(w);
     unlockSound();
-    const asked = enablePush(); // בפעם הראשונה: האייפון שואל אם לאשר התראות
-    setTimer({
-      exIndex: i, phase: 'rest', between: true, set: w.exercises[i].sets.findIndex((s) => !s.done),
-      endsAt: Date.now() + rest * 1000,
-    });
-    asked.then(() => { if (w.timer?.between) alertAtRestEnd(); });
+    enablePush().then(syncWorkout); // בפעם הראשונה: האייפון שואל אם לאשר התראות
+    setTimer(betweenTimer(w, Date.now(), betweenRestOf(w)));
   }
 
   // האם אפשר להחליף את התרגיל שהאפליקציה ניחשה: במנוחה בין תרגילים,
@@ -314,27 +293,11 @@ export function renderWorkout(root) {
     const t = w.timer;
     if (id === null || !canSwap(t)) return;
     const i = Number(id);
-    setTimer({ ...t, exIndex: i, set: w.exercises[i].sets.findIndex((s) => !s.done) });
-    if (t.phase === 'rest') alertAtRestEnd();
-  }
-
-  // הטקסט של ההתראה בסוף המנוחה. לפיו גם מזהים על איזה סט לחצת
-  function alertBody(t) {
-    const { name } = w.exercises[t.exIndex];
-    const what = t.between || t.guessed ? `תרגיל חדש: ${name}` : name;
-    return `${what} · סט ${t.set + 1} · לחץ כאן כשסיימת`;
-  }
-
-  // מתזמן את ההתראה לסוף המנוחה הנוכחית (בין סטים או בין תרגילים)
-  function alertAtRestEnd() {
-    scheduleAlert(w.timer.endsAt, 'נגמרה המנוחה 💪', alertBody(w.timer));
+    setTimer({ ...t, exIndex: i, set: openSet(w.exercises[i]) });
   }
 
   // המנוחה נגמרה: מתחיל השעון של הסט הבא
-  function endRest() {
-    const t = w.timer;
-    setTimer({ exIndex: t.exIndex, phase: 'set', set: t.set, startedAt: t.endsAt, guessed: !!t.between });
-  }
+  const endRest = () => setTimer(restEnded(w.timer));
 
   // "סט הושלם": מסמן את הסט שבביצוע ומתחיל מנוחה
   function completeSet() {
@@ -353,7 +316,7 @@ export function renderWorkout(root) {
     pendingTap = null;
     if (w.timer?.phase === 'rest' && Date.now() >= w.timer.endsAt) endRest();
     const t = w.timer;
-    if (!t || t.phase !== 'set' || alertBody(t) !== body) return;
+    if (!t || t.phase !== 'set' || alertBody(w, t) !== body) return;
     if (Date.now() - t.startedAt < MIN_SET_MS) {
       toast('הסט עוד לא סומן, רק התחיל', 'info');
       return;
@@ -366,7 +329,6 @@ export function renderWorkout(root) {
       onClick: () => {
         ex.sets[t.set].done = false;
         w.lastExIndex = before;
-        cancelAlert();
         setTimer(t); // חוזרים לשעון של הסט, כאילו לא נלחץ
         redrawIndex(t.exIndex);
         updateProgress(root, w);
@@ -374,27 +336,12 @@ export function renderWorkout(root) {
     });
   };
 
-  // אחרי שסט סומן כבוצע: אם התרגיל בטיימר - מתחילה מנוחה עד הסט הבא
+  // אחרי שסט סומן כבוצע: אם התרגיל בטיימר - מתחילה מנוחה עד הסט הבא, או לפני התרגיל הבא
   function afterSetDone(i) {
     if (!w.timer || w.timer.exIndex !== i) return;
     const ex = w.exercises[i];
-    const j = ex.sets.findIndex((s) => !s.done);
-    if (j === -1) {
-      // זה היה הסט האחרון בתרגיל: המנוחה לפני התרגיל הבא מתחילה לבד
-      // (אלא אם זה היה התרגיל האחרון, או שקבעת בתוכנית 0 שניות)
-      toast(`${ex.name}: כל הסטים בוצעו`);
-      if (betweenRestOf(w) && nextExercise() !== -1) startBetweenRest();
-      else stopTimer();
-      return;
-    }
-    const rest = restOf(ex);
-    if (!rest) {
-      setTimer({ exIndex: i, phase: 'set', set: j, startedAt: Date.now() });
-      return;
-    }
-    const endsAt = Date.now() + rest * 1000;
-    setTimer({ exIndex: i, phase: 'rest', set: j, endsAt });
-    alertAtRestEnd();
+    if (openSet(ex) === -1) toast(`${ex.name}: כל הסטים בוצעו`);
+    setTimer(timerAfterSet(w, i, Date.now(), restOf(ex), betweenRestOf(w)));
   }
 
   // ציור התיבה בכותרת. force = לצייר מחדש גם את הכפתורים
@@ -404,7 +351,7 @@ export function renderWorkout(root) {
     const t = w.timer;
     box.hidden = !t;
     const betweenBtn = document.getElementById('between-btn');
-    const next = t || !betweenRestOf(w) ? -1 : nextExercise();
+    const next = t || !betweenRestOf(w) ? -1 : nextExercise(w);
     betweenBtn.hidden = next === -1;
     if (next !== -1 && (force || !betweenBtn.innerHTML)) {
       betweenBtn.innerHTML = `${icon('timer')} מנוחה בין תרגילים · ${fmtClock(betweenRestOf(w))}`;
@@ -454,7 +401,6 @@ export function renderWorkout(root) {
     if ((action === 'minus' || action === 'plus') && t.phase === 'rest') {
       t.endsAt = Math.max(Date.now(), t.endsAt + (action === 'plus' ? 15000 : -15000));
       setActiveWorkout(w);
-      alertAtRestEnd();
       drawTimer(false);
     }
 
@@ -465,15 +411,24 @@ export function renderWorkout(root) {
   });
 
   // שעון שמתעדכן 4 פעמים בשנייה. כשהמנוחה נגמרת - צליל, ומתחיל השעון של הסט הבא
+  let ticks = 0;
   const tickId = setInterval(() => {
     if (!document.body.contains(root)) {
       clearInterval(tickId); // יצאת ממסך האימון
-      if (handleTap === myTapHandler) handleTap = null;
+      if (handleTap === myTapHandler) {
+        handleTap = null;
+        onRemoteChange(null);
+      }
       return;
     }
     const elapsed = document.getElementById('elapsed');
     if (elapsed) elapsed.textContent = fmtStopwatch(elapsedSeconds(w));
     const t = w.timer;
+    // כל 4 שניות: לשלוח מה שלא נשלח (אם לא הייתה קליטה), ולבדוק אם לחצת על הכפתור בטלפון
+    if (++ticks % 16 === 0 && document.visibilityState === 'visible') {
+      syncWorkout();
+      if (t) pullWorkout();
+    }
     if (t && t.phase === 'rest' && Date.now() >= t.endsAt) {
       endRest();
       ring();
@@ -485,6 +440,12 @@ export function renderWorkout(root) {
   }, 250);
   drawTimer(true);
   const myTapHandler = handleTap;
+  // סטים שסומנו בכפתור בטלפון: מציירים מחדש את התרגילים, ההתקדמות והטיימר
+  onRemoteChange(() => {
+    w.exercises.forEach((_, i) => redrawIndex(i));
+    updateProgress(root, w);
+    drawTimer(true);
+  });
   if (pendingTap) handleTap();
   if (w.timer) keepAwake();
 
@@ -577,7 +538,6 @@ export function renderWorkout(root) {
         danger: true,
       });
       if (!ok) return;
-      cancelAlert();
       releaseAwake();
       setActiveWorkout(null);
       location.hash = '#/today';
@@ -687,7 +647,6 @@ async function finishWorkout(w) {
       }))
       .filter((ex) => ex.sets.length),
   });
-  cancelAlert(); // אם נשארה מנוחה מתוזמנת - לא צריך יותר התראה
   releaseAwake();
   setActiveWorkout(null);
   toast(`האימון נשמר · ${fmtDuration(duration)}`);

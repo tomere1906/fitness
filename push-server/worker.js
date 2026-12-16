@@ -1,6 +1,9 @@
 // שרת קטן שמתזמן התראות לטלפון (Web Push), רץ ב-Cloudflare Workers בחינם.
 //
-// האפליקציה שולחת: "שלח התראה למכשיר הזה בשעה X" (/schedule), או "בטל" (/cancel).
+// האפליקציה שולחת את מצב האימון (/sync), והשרת שולח התראה כשהמנוחה נגמרת.
+// לחיצה על כפתור בטלפון (קיצור דרך של אפל) פונה ל-/done: השרת מסמן את הסט ומתחיל מנוחה,
+// בלי שהאפליקציה פתוחה. כשהיא נפתחת היא שואלת מה קרה בינתיים (/pull).
+// /schedule ו-/cancel נשארו בשביל גרסאות ישנות של האפליקציה (עד 2.5).
 // כל מכשיר מקבל "Durable Object" משלו - מעין שעון מעורר קטן בענן ששומר את המנוי
 // ומעיר את עצמו בזמן (alarm), ואז שולח את ההתראה דרך שרתי אפל.
 //
@@ -8,9 +11,24 @@
 // משתנים (ב-wrangler.toml): VAPID_PUBLIC_KEY, VAPID_SUBJECT, ALLOWED_ORIGINS.
 
 import { DurableObject } from 'cloudflare:workers';
+import { timerAfterSet, restEnded, alertBody } from '../js/timer-logic.js';
+
+// המפתח הסודי של הטלפון: מי שיש לו אותו יכול לסמן סטים באימון
+const KEY_PATTERN = /^[a-f0-9]{32}$/;
+const REST_TITLE = 'נגמרה המנוחה 💪';
 
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
+
+    // הכפתור בטלפון. מגיע מקיצורי דרך ולא מהאפליקציה, לכן מזוהה לפי המפתח ולא לפי האתר
+    if (url.pathname === '/done') {
+      const key = url.searchParams.get('k') || '';
+      const text = (t, status = 200) => new Response(t, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+      if (!KEY_PATTERN.test(key)) return text('הכתובת לא תקינה. העתק אותה שוב מההגדרות באפליקציה', 400);
+      return text(await env.TIMERS.get(env.TIMERS.idFromName(`remote:${key}`)).press());
+    }
+
     const origin = request.headers.get('Origin') || '';
     const allowed = env.ALLOWED_ORIGINS.split(',').includes(origin);
     const cors = {
@@ -21,9 +39,20 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
     if (request.method !== 'POST' || !allowed) return new Response('Not allowed', { status: 403, headers: cors });
 
-    const { pathname } = new URL(request.url);
+    const { pathname } = url;
     let body;
-    try { body = await request.json(); } catch { return new Response('Bad JSON', { status: 400, headers: cors }); }
+    try {
+      const raw = await request.text();
+      if (raw.length > 50000) return new Response('Too large', { status: 413, headers: cors });
+      body = JSON.parse(raw);
+    } catch { return new Response('Bad JSON', { status: 400, headers: cors }); }
+
+    if (pathname === '/sync' || pathname === '/pull') {
+      if (!KEY_PATTERN.test(body.key || '')) return new Response('Bad key', { status: 400, headers: cors });
+      const remote = env.TIMERS.get(env.TIMERS.idFromName(`remote:${body.key}`));
+      const result = pathname === '/pull' ? await remote.pull() : await remote.sync(body.subscription, body.state);
+      return Response.json(result, { headers: cors });
+    }
 
     const endpoint = body.subscription?.endpoint || body.endpoint;
     if (!endpoint || !/^https:\/\//.test(endpoint)) return new Response('Missing endpoint', { status: 400, headers: cors });
@@ -59,8 +88,96 @@ export class Timer extends DurableObject {
     await this.ctx.storage.delete('job');
   }
 
+  // ===== אימון פעיל =====
+  // remote = { state, n, presses, lastPress, updated }
+  // state = מצב האימון כפי שהאפליקציה שלחה. n = כמה לחיצות על הכפתור היו באימון הזה.
+  // presses = הלחיצות שהאפליקציה עוד לא אישרה שראתה (state.ack = עד איזו לחיצה היא ראתה)
+
+  // האפליקציה שולחת מצב חדש. אם היו לחיצות שהיא עוד לא ראתה - המצב שלה ישן, ומחזירים לה אותן
+  async sync(subscription, state) {
+    const { storage } = this.ctx;
+    if (!state) {
+      await storage.deleteAlarm();
+      await storage.delete('remote');
+      return {};
+    }
+    const old = await storage.get('remote');
+    const same = old && old.state.id === state.id;
+    const ack = state.ack || 0;
+    if (same && ack < old.n) return { remote: this.view(old) };
+    if (subscription?.endpoint) await storage.put('subscription', subscription);
+    const remote = { state, n: ack, presses: [], lastPress: same ? old.lastPress : 0, updated: Date.now() };
+    await storage.put('remote', remote);
+    await this.setRestAlarm(state.timer);
+    return {};
+  }
+
+  async pull() {
+    const remote = await this.ctx.storage.get('remote');
+    return remote ? { remote: this.view(remote) } : {};
+  }
+
+  view({ state, n, presses }) {
+    return { id: state.id, n, presses, timer: state.timer, lastExIndex: state.lastExIndex };
+  }
+
+  async setRestAlarm(timer) {
+    const now = Date.now();
+    if (timer?.phase === 'rest' && timer.endsAt > now && timer.endsAt < now + 30 * 60 * 1000) {
+      await this.ctx.storage.setAlarm(timer.endsAt);
+    } else {
+      await this.ctx.storage.deleteAlarm();
+    }
+  }
+
+  // לחיצה על הכפתור בטלפון: "סיימתי סט". מחזיר טקסט שהקיצור יכול להציג
+  async press() {
+    const now = Date.now();
+    const remote = await this.ctx.storage.get('remote');
+    const t = remote?.state.timer;
+    if (!t || now - remote.updated > 4 * 3600 * 1000) {
+      const why = 'אין תרגיל פעיל. פתח את האפליקציה ולחץ ▶ על התרגיל';
+      await this.notify('הסט לא סומן', why);
+      return why;
+    }
+    // לחיצה כפולה בטעות: מיד אחרי לחיצה קודמת, או ממש בתחילת המנוחה
+    if (now - remote.lastPress < 8000 || (t.phase === 'rest' && now - t.from < 20000)) return 'הסט הזה כבר סומן';
+
+    const { state } = remote;
+    const ex = state.exercises[t.exIndex];
+    ex.sets[t.set].done = true;
+    state.lastExIndex = t.exIndex;
+    state.timer = timerAfterSet(state, t.exIndex, now, ex.rest, state.betweenRest);
+    remote.n += 1;
+    remote.presses.push({ n: remote.n, ex: t.exIndex, set: t.set });
+    remote.lastPress = now;
+    remote.updated = now;
+    await this.ctx.storage.put('remote', remote);
+    await this.setRestAlarm(state.timer);
+
+    const next = state.timer;
+    const rest = next?.phase === 'rest' ? ` · מנוחה ${Math.round((next.endsAt - now) / 1000)} שניות` : '';
+    return `${ex.name}: סט ${t.set + 1} סומן${rest}`;
+  }
+
+  async notify(title, body) {
+    const subscription = await this.ctx.storage.get('subscription');
+    if (!subscription) return;
+    const res = await sendPush(subscription, JSON.stringify({ title, body }), this.env);
+    if (!res.ok) console.log('push failed', res.status, await res.text());
+  }
+
   // הגיע הזמן - שולחים את ההתראה
   async alarm() {
+    const remote = await this.ctx.storage.get('remote');
+    const t = remote?.state.timer;
+    if (t?.phase === 'rest') {
+      remote.state.timer = restEnded(t); // השעון של הסט הבא מתחיל
+      await this.ctx.storage.put('remote', remote);
+      await this.notify(REST_TITLE, alertBody(remote.state, t));
+      return;
+    }
+
     const job = await this.ctx.storage.get('job');
     await this.ctx.storage.delete('job');
     if (!job) return;

@@ -165,9 +165,13 @@ export function getActiveWorkout() {
   return data.activeWorkout;
 }
 
+let workoutSaved = null; // js/remote.js שולח את האימון לשרת בכל שמירה
+export function onWorkoutSaved(fn) { workoutSaved = fn; }
+
 export function setActiveWorkout(workout) {
   data.activeWorkout = workout;
   save();
+  workoutSaved?.();
 }
 
 // ===== אימונים שבוצעו =====

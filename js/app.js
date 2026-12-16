@@ -3,6 +3,7 @@ import { renderPlans, renderPlanEditor } from './plans.js';
 import { renderToday } from './schedule.js';
 import { renderWorkout, openFromAlert } from './workout.js';
 import { takeAlertTap } from './push.js';
+import { pullWorkout, syncWorkout } from './remote.js';
 import { renderHistory } from './history.js';
 import { renderSettings } from './backup.js';
 import { icon } from './ui.js';
@@ -91,10 +92,11 @@ router();
 // ===== לחיצה על התראת "נגמרה המנוחה" =====
 // בודקים בפתיחה, בחזרה לאפליקציה, וכשה-Service Worker מודיע (הסדר ביניהם משתנה באייפון)
 async function checkAlertTap() {
+  await pullWorkout(); // קודם מה שסומן בכפתור בטלפון, ואז הלחיצה על ההתראה
   const tap = await takeAlertTap();
   if (tap) openFromAlert(tap.body);
 }
-checkAlertTap();
+checkAlertTap().then(syncWorkout);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') checkAlertTap();
 });

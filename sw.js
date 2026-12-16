@@ -38,6 +38,8 @@ const FILES = [
   './js/session-edit.js',
   './js/calendar.js',
   './js/push.js',
+  './js/remote.js',
+  './js/timer-logic.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
