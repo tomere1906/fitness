@@ -26,6 +26,7 @@ function summarize(sets) {
 // - עלית במשקל: עלייה, אלא אם ירדת בכמות הסטים (אז ירידה). ירידה בחזרות לא משנה.
 // - ירדת במשקל: ירידה.
 // - אותו משקל: ירדת בסטים או בחזרות = ירידה; עשית יותר (ולא פחות באף אחד) = עלייה; הכול זהה = יציב.
+//   (מול הפעם הקודמת יש יוצא מן הכלל: ראה compare)
 function compareSummary(now, before) {
   const sign = (a, b) => (Math.abs(a - b) < 0.01 ? 0 : Math.sign(a - b));
   const weight = sign(now.weight, before.weight);
@@ -39,9 +40,15 @@ function compareSummary(now, before) {
   return 0;
 }
 
-// מגמה מול הפעם הקודמת
-function compare(sets, prevSets) {
-  return compareSummary(summarize(sets), summarize(prevSets));
+// מגמה מול הפעם הקודמת.
+// אותו משקל ועמדת בכל מה שתוכנן = לא ירידה, גם אם בפעם הקודמת עשית חזרה או סט יותר מהתכנון
+function compare(sets, prevSets, planned) {
+  const now = summarize(sets);
+  const before = summarize(prevSets);
+  const trend = compareSummary(now, before);
+  const metPlan = planned && now.weight >= planned.weight && now.sets >= planned.sets
+    && now.reps >= planned.reps - 0.01;
+  return trend === -1 && now.weight === before.weight && metPlan ? 0 : trend;
 }
 
 // השוואה לתכנון: 1 = מעל התכנון, 0 = עמד בתכנון, -1 = מתחת לתכנון, null = אין תכנון (התרגיל לא בתוכנית).
@@ -90,12 +97,12 @@ export function getPlanHistory() {
           };
         }
 
-        const trend = prev ? compare(ex.sets, prev.sets) : null;
-        const streak = trend === -1 ? prev.streak + 1 : 0;
-        plan.last.set(key, { sets: ex.sets, date: session.date, streak });
         // התכנון: מה שנשמר עם האימון. באימונים ישנים (לפני ששמרנו אותו) -
         // לפי התוכנית כפי שהיא מוגדרת עכשיו בלשונית "תוכניות"
         const planned = ex.planned || currentPlanned(session.planId, key);
+        const trend = prev ? compare(ex.sets, prev.sets, planned) : null;
+        const streak = trend === -1 ? prev.streak + 1 : 0;
+        plan.last.set(key, { sets: ex.sets, date: session.date, streak });
         return {
           name: ex.name, sets: ex.sets, trend, streak, prev,
           planned,

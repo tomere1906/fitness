@@ -75,6 +75,12 @@ textarea,
   -webkit-touch-callout: default;
 }
 
+/* באפליקציה מהמסך הבית, iOS מדווח על גובה קצר מדי (חסר בו גובה שורת השעון),
+   ונשאר פס ריק מתחת לסרגל הניווט. שם 100vh הוא הגובה המלא האמיתי */
+@media (display-mode: standalone) {
+  html, body, .dialog-overlay { height: 100vh; }
+}
+
 /* כותרת קבועה למעלה. safe area: מתחילה מתחת לשעון של האייפון */
 #topbar {
   flex-shrink: 0;
@@ -932,3 +938,11 @@ button.cal-day:active { transform: scale(0.88); }
 .time-input::-webkit-date-and-time-value { text-align: center; }
 .time-input::-webkit-calendar-picker-indicator { filter: invert(0.7); }
 .time-error { color: var(--warn); margin-top: 10px; }
+
+/* ===== שעון האימון והגדרות מנוחה ===== */
+.workout-clock { display: inline-flex; align-items: center; gap: 8px; color: var(--text); }
+.workout-clock .icon { width: 22px; height: 22px; color: var(--accent); }
+#elapsed { font-size: 28px; font-weight: 800; line-height: 1.1; direction: ltr; font-variant-numeric: tabular-nums; }
+#rest-settings .row-card { margin-bottom: 16px; }
+.rest-note { font-size: 14px; margin-top: 12px; }
+.rest-note a { color: var(--accent); }

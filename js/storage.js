@@ -5,6 +5,9 @@ import { alertDialog } from './ui.js';
 
 const KEY = 'fitness-app:data';
 
+// הגדרות כלליות: מנוחה בין סטים ובין תרגילים (שניות)
+const DEFAULT_SETTINGS = { rest: 90, betweenRest: 120 };
+
 function emptyData() {
   return {
     version: 1,
@@ -15,13 +18,25 @@ function emptyData() {
     scheduleOverrides: {},
     sessions: [],       // אימונים שבוצעו ונשמרו (מהישן לחדש)
     activeWorkout: null, // אימון שנמצא כרגע בתהליך
+    settings: { ...DEFAULT_SETTINGS },
   };
+}
+
+// נתונים מלפני שהיו הגדרות כלליות: ערכים שהם פשוט ברירת המחדל הישנה נמחקים מהתוכניות,
+// כדי שהתוכניות יעקבו אחרי ההגדרה הכללית. זמן ששינית בעצמך נשאר
+function upgrade(saved) {
+  if (saved.settings) return saved;
+  for (const plan of saved.plans || []) {
+    if (plan.betweenRest === DEFAULT_SETTINGS.betweenRest) delete plan.betweenRest;
+    for (const ex of plan.exercises) if (ex.rest === DEFAULT_SETTINGS.rest) delete ex.rest;
+  }
+  return saved;
 }
 
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...emptyData(), ...JSON.parse(raw) };
+    if (raw) return { ...emptyData(), ...upgrade(JSON.parse(raw)) };
   } catch (err) {
     console.error('טעינת הנתונים נכשלה', err);
   }
@@ -74,6 +89,28 @@ export function deletePlan(id) {
 
 export function planName(plan) {
   return plan?.name.trim() || 'אימון ללא שם';
+}
+
+// ===== הגדרות כלליות =====
+
+export function getSettings() {
+  return { ...DEFAULT_SETTINGS, ...data.settings };
+}
+
+export function setSetting(key, value) {
+  data.settings = { ...getSettings(), [key]: value };
+  save();
+}
+
+// זמן המנוחה בפועל: מה שנקבע לתרגיל / לתוכנית, ואם לא נקבע - ההגדרה הכללית
+export const restOf = (ex) => ex?.rest ?? getSettings().rest;
+export const betweenRestOf = (plan) => plan?.betweenRest ?? getSettings().betweenRest;
+
+// קובע זמן מנוחה לתרגיל (key = 'rest') או לתוכנית ('betweenRest').
+// אם בחרת בדיוק את ההגדרה הכללית - הוא פשוט יעקוב אחריה
+export function setRest(target, key, value) {
+  if (value === getSettings()[key]) delete target[key];
+  else target[key] = value;
 }
 
 // ===== לוח שבועי =====
@@ -202,7 +239,7 @@ export function validateBackup(imported) {
 export function importData(imported) {
   validateBackup(imported);
   for (const key of Object.keys(data)) delete data[key];
-  Object.assign(data, emptyData(), imported);
+  Object.assign(data, emptyData(), upgrade(imported));
   save();
 }
 

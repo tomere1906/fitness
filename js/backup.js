@@ -1,7 +1,9 @@
-// מסך הגדרות: גיבוי (ייצוא לקובץ) ושחזור (ייבוא מקובץ)
-import { exportData, importData, validateBackup, getLastBackup, setLastBackup } from './storage.js';
+// מסך הגדרות: זמני מנוחה, גיבוי (ייצוא לקובץ) ושחזור (ייבוא מקובץ)
 import {
-  countLabel, longDate, toast, icon, iconChip, screenHead, confirmDialog, alertDialog,
+  exportData, importData, validateBackup, getLastBackup, setLastBackup, getSettings, setSetting,
+} from './storage.js';
+import {
+  countLabel, longDate, toast, icon, iconChip, screenHead, confirmDialog, alertDialog, stepper, bindSteppers,
 } from './ui.js';
 import { APP_VERSION } from './version.js';
 
@@ -17,7 +19,20 @@ export function renderSettings(root) {
   const needsBackup = d.sessions.length > 0 && (days === null || days >= REMIND_AFTER_DAYS);
 
   root.innerHTML = `
-    ${screenHead('הגדרות', 'גיבוי ושחזור של הנתונים שלך')}
+    ${screenHead('הגדרות', 'זמני מנוחה, גיבוי ושחזור')}
+
+    <div class="card" id="rest-settings">
+      <div class="row-card">
+        ${iconChip('timer', 'green')}
+        <div class="grow">
+          <div class="card-title">זמני מנוחה</div>
+          <div class="label">לכל האימונים, בשניות</div>
+        </div>
+      </div>
+      ${stepper({ field: 'rest', value: getSettings().rest, step: 15, min: 0, label: 'בין סטים' })}
+      ${stepper({ field: 'betweenRest', value: getSettings().betweenRest, step: 15, min: 0, label: 'בין תרגילים' })}
+      <div class="label rest-note">תרגיל או אימון שקבעת להם זמן משלהם בתוכנית לא ישתנו.</div>
+    </div>
 
     <div class="card">
       <div class="row-card">
@@ -56,10 +71,12 @@ export function renderSettings(root) {
     <div class="app-version">גרסה ${APP_VERSION}</div>
   `;
 
+  bindSteppers(root.querySelector('#rest-settings'), (el, value) => setSetting(el.dataset.field, value));
+
   const fileInput = root.querySelector('#import-file');
 
   root.querySelector('[data-action="export"]').addEventListener('click', async () => {
-    const saved = await exportBackup(d);
+    const saved = await exportBackup(exportData());
     if (!saved) return;
     setLastBackup(new Date().toISOString());
     toast('הגיבוי נוצר');

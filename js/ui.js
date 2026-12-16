@@ -10,13 +10,14 @@ export function esc(text) {
     .replace(/'/g, '&#39;');
 }
 
-// ===== זמני מנוחה =====
-// זמן מנוחה ברירת מחדל (שניות), לתרגילים שנוצרו לפני שהיה שדה מנוחה
-export const DEFAULT_REST = 90;
-export const restOf = (ex) => (ex?.rest ?? DEFAULT_REST);
-// מנוחה בין תרגילים (שניות) - נקבעת לכל תוכנית
-export const DEFAULT_BETWEEN_REST = 120;
-export const betweenRestOf = (plan) => (plan?.betweenRest ?? DEFAULT_BETWEEN_REST);
+// ===== זמנים =====
+// שעון רץ, משניות: 605 → "10:05", 4325 → "1:12:05"
+export function fmtStopwatch(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  const pad = (n) => String(n).padStart(2, '0');
+  const h = Math.floor(s / 3600);
+  return h ? `${h}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
+}
 
 // משך אימון, משניות: 3120 → "52 דק׳", 4320 → "1:12 שעות"
 export function fmtDuration(seconds) {

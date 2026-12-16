@@ -4,7 +4,7 @@ import {
   esc, countLabel, stepper, bindSteppers, icon, iconChip, backLink, screenHead, emptyCard, confirmDialog,
 } from './ui.js';
 import { startWorkout, syncActiveWorkout } from './workout.js';
-import { DEFAULT_REST, restOf, betweenRestOf } from './ui.js';
+import { restOf, betweenRestOf, setRest } from './storage.js';
 
 // ===== רשימת כל האימונים (#/plans) =====
 export function renderPlans(root) {
@@ -58,6 +58,7 @@ export function renderPlanEditor(root, id) {
     </label>
     <div class="card" id="between-rest">
       ${stepper({ field: 'betweenRest', value: betweenRestOf(plan), step: 15, min: 0, label: 'מנוחה בין תרגילים (שניות)' })}
+      <div class="label rest-note">רק לאימון הזה. הזמן לכל האימונים נקבע ב<a href="#/settings">הגדרות</a>.</div>
     </div>
     <div class="section-head">${icon('list')}<h2>תרגילים</h2></div>
     <div id="exercises"></div>
@@ -114,14 +115,16 @@ export function renderPlanEditor(root, id) {
 
   // מנוחה בין תרגילים (לכל התוכנית)
   bindSteppers(root.querySelector('#between-rest'), (_, value) => {
-    plan.betweenRest = value;
+    setRest(plan, 'betweenRest', value);
     savePlan();
   });
 
   // סטים / חזרות / משקל
   bindSteppers(list, (stepperEl, value) => {
     const i = Number(stepperEl.closest('.ex-edit').dataset.index);
-    plan.exercises[i][stepperEl.dataset.field] = value;
+    const { field } = stepperEl.dataset;
+    if (field === 'rest') setRest(plan.exercises[i], 'rest', value);
+    else plan.exercises[i][field] = value;
     savePlan();
   });
 
@@ -154,7 +157,7 @@ export function renderPlanEditor(root, id) {
 
   // הוספת תרגיל - עם ערכים התחלתיים, והמקלדת נפתחת על השם
   root.querySelector('[data-action="add-ex"]').addEventListener('click', () => {
-    plan.exercises.push({ id: newId(), name: '', sets: 3, reps: 10, weight: 0, rest: DEFAULT_REST });
+    plan.exercises.push({ id: newId(), name: '', sets: 3, reps: 10, weight: 0 });
     savePlan();
     renderExercises();
     const inputs = list.querySelectorAll('.ex-name');

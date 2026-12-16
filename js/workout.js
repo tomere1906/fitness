@@ -1,11 +1,11 @@
 // מסך אימון פעיל: מזינים חזרות ומשקל לכל סט, ובסוף שומרים
 import {
   getPlan, planName, getActiveWorkout, setActiveWorkout,
-  addSession, getLastPerformance, newId, exerciseKey,
+  addSession, getLastPerformance, newId, exerciseKey, restOf, betweenRestOf,
 } from './storage.js';
 import {
   esc, fmtNum, toast, stepper, bindSteppers, shortDate, icon, iconChip, screenHead, emptyCard, confirmDialog, alertDialog, choiceDialog,
-  lightToggleCard, lightExerciseButton, restOf, betweenRestOf, fmtClock, fmtDuration,
+  lightToggleCard, lightExerciseButton, fmtClock, fmtDuration, fmtStopwatch,
 } from './ui.js';
 import { currentDeclineStreak, DECLINE_ALERT } from './history.js';
 import { enablePush, scheduleAlert, cancelAlert } from './push.js';
@@ -43,7 +43,7 @@ export async function startWorkout(planId) {
     planName: planName(plan),
     startedAt: new Date().toISOString(),
     exercises: plan.exercises.map((ex) => newWorkoutExercise(ex, plan.id)),
-    betweenRest: betweenRestOf(plan),
+    betweenRest: plan.betweenRest, // ריק = לפי ההגדרה הכללית
     prefillRule: PREFILL_RULE,
   });
   location.hash = '#/workout';
@@ -149,7 +149,7 @@ export function syncActiveWorkout(plan) {
   const kept = w.exercises.filter((ex) => !matched.has(ex) && ex.sets.some((s) => s.done));
 
   w.planName = planName(plan);
-  w.betweenRest = betweenRestOf(plan);
+  w.betweenRest = plan.betweenRest;
   w.exercises = [...synced, ...kept];
   setActiveWorkout(w);
 }
@@ -165,7 +165,7 @@ export function renderWorkout(root) {
   refreshFromHistory(w);
 
   root.innerHTML = `
-    ${screenHead(esc(w.planName), `אימון בתהליך · <span id="elapsed">${fmtDuration(elapsedSeconds(w))}</span>`, true)}
+    ${screenHead(esc(w.planName), `<span class="workout-clock">${icon('timer')}<span id="elapsed">${fmtStopwatch(elapsedSeconds(w))}</span></span>`, true)}
     <div class="card progress-card head-extra">
       <div class="progress-top">
         <span class="label">התקדמות</span>
@@ -413,7 +413,7 @@ export function renderWorkout(root) {
       return;
     }
     const elapsed = document.getElementById('elapsed');
-    if (elapsed) elapsed.textContent = fmtDuration(elapsedSeconds(w));
+    if (elapsed) elapsed.textContent = fmtStopwatch(elapsedSeconds(w));
     const t = w.timer;
     if (t && t.phase === 'rest' && Date.now() >= t.endsAt) {
       setTimer({ exIndex: t.exIndex, phase: 'set', set: t.set, startedAt: t.endsAt, guessed: !!t.between });
