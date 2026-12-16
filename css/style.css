@@ -946,3 +946,6 @@ button.cal-day:active { transform: scale(0.88); }
 #rest-settings .row-card { margin-bottom: 16px; }
 .rest-note { font-size: 14px; margin-top: 12px; }
 .rest-note a { color: var(--accent); }
+
+/* כפתור "בטל" בתוך הודעה קופצת */
+.toast-action { min-height: 44px; margin: -10px 0; padding: 0 6px; color: var(--accent); font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }

@@ -174,13 +174,18 @@ export function bindSteppers(root, onChange) {
 }
 
 // הודעה קצרה בתחתית המסך שנעלמת לבד
-export function toast(message, iconName = 'circle-check') {
+// action (לא חובה): { text, onClick } - כפתור בתוך ההודעה, ואז היא נשארת 8 שניות
+export function toast(message, iconName = 'circle-check', action = null) {
   document.querySelector('.toast')?.remove();
   const el = document.createElement('div');
   el.className = 'toast';
-  el.innerHTML = `${icon(iconName)}<span>${esc(message)}</span>`;
+  el.innerHTML = `${icon(iconName)}<span>${esc(message)}</span>${action ? `<button class="toast-action">${esc(action.text)}</button>` : ''}`;
+  el.querySelector('.toast-action')?.addEventListener('click', () => {
+    el.remove();
+    action.onClick();
+  });
   document.body.appendChild(el);
-  setTimeout(() => el.remove(), 2200);
+  setTimeout(() => el.remove(), action ? 8000 : 2200);
 }
 
 // ===== חלון דיאלוג בעיצוב האפליקציה =====

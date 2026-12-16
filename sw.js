@@ -13,6 +13,9 @@ const CACHE = `fitness-app-${VERSION}`;
 // אתרים חיצוניים שמותר לשמור מהם עותק (הפונט Inter)
 const EXTERNAL = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 
+// כאן נרשמת לחיצה על התראה, עד שהאפליקציה קוראת אותה (js/push.js)
+const TAP_CACHE = 'fitness-tap';
+
 // כמה זמן מחכים לאינטרנט לפני שמציגים את העותק השמור
 const NETWORK_TIMEOUT = 3000;
 
@@ -51,7 +54,7 @@ self.addEventListener('install', (event) => {
 // מוחקים עותקים של גרסאות קודמות
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))),
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== TAP_CACHE).map((k) => caches.delete(k)))),
   );
   self.clients.claim();
 });
@@ -110,22 +113,29 @@ async function cacheFirst(request) {
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { /* הודעה בלי תוכן */ }
-  event.waitUntil(self.registration.showNotification(data.title || 'נגמרה המנוחה 💪', {
-    body: data.body || 'הגיע הזמן לסט הבא',
-    icon: './icons/icon-192.png',
-    tag: 'rest-timer', // התראה חדשה מחליפה את הקודמת
-    renotify: true,
-  }));
+  event.waitUntil((async () => {
+    // מוחקים התראות קודמות, כדי שבמסך הנעול תהיה רק ההתראה של הסט הנוכחי
+    try { (await self.registration.getNotifications()).forEach((n) => n.close()); } catch { /* לא נתמך */ }
+    await self.registration.showNotification(data.title || 'נגמרה המנוחה 💪', {
+      body: data.body || 'הגיע הזמן לסט הבא',
+      icon: './icons/icon-192.png',
+      tag: 'rest-timer', // התראה חדשה מחליפה את הקודמת
+      renotify: true,
+    });
+  })());
 });
 
-// לחיצה על ההתראה: פותחים את האפליקציה במסך האימון
+// לחיצה על ההתראה = "סיימתי את הסט". רושמים את הלחיצה ופותחים את האפליקציה, והיא מסמנת את הסט.
+// הלחיצה נשמרת (ולא רק נשלחת כהודעה), כי ייתכן שהאפליקציה סגורה ועוד לא מקשיבה
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   event.waitUntil((async () => {
+    const cache = await caches.open(TAP_CACHE);
+    await cache.put('./alert-tap', new Response(JSON.stringify({ body: event.notification.body, at: Date.now() })));
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     if (windows.length) {
-      await windows[0].focus();
-      windows[0].navigate?.('./#/workout');
+      try { await windows[0].focus(); } catch { /* האייפון כבר פתח אותה בעצמו */ }
+      windows.forEach((win) => win.postMessage({ type: 'alert-tap' }));
     } else {
       await self.clients.openWindow('./#/workout');
     }

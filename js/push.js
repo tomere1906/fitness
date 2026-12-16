@@ -57,11 +57,27 @@ function inOrder(task) {
   return queue;
 }
 
+// הלחיצה האחרונה על התראה: { body, at }, או null. כל לחיצה נקראת פעם אחת בלבד
+export async function takeAlertTap() {
+  try {
+    const cache = await caches.open('fitness-tap');
+    const saved = await cache.match('./alert-tap');
+    if (!saved || !(await cache.delete('./alert-tap'))) return null;
+    const tap = await saved.json();
+    return Date.now() - tap.at < 60000 ? tap : null; // לחיצה ישנה כבר לא רלוונטית
+  } catch {
+    return null;
+  }
+}
+
 async function post(path, body) {
   try {
     await fetch(PUSH_SERVER + path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // טקסט רגיל חוסך לדפדפן בקשת הכנה, ו-keepalive נותן לבקשה להסתיים
+      // גם אם נעלת את הטלפון מיד אחרי הלחיצה
+      headers: { 'Content-Type': 'text/plain' },
+      keepalive: true,
       body: JSON.stringify(body),
     });
   } catch (err) {

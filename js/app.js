@@ -1,7 +1,8 @@
 // ניווט בין המסכים לפי החלק שאחרי # בכתובת (למשל #/plans)
 import { renderPlans, renderPlanEditor } from './plans.js';
 import { renderToday } from './schedule.js';
-import { renderWorkout } from './workout.js';
+import { renderWorkout, openFromAlert } from './workout.js';
+import { takeAlertTap } from './push.js';
 import { renderHistory } from './history.js';
 import { renderSettings } from './backup.js';
 import { icon } from './ui.js';
@@ -86,6 +87,20 @@ function router() {
 
 window.addEventListener('hashchange', router);
 router();
+
+// ===== לחיצה על התראת "נגמרה המנוחה" =====
+// בודקים בפתיחה, בחזרה לאפליקציה, וכשה-Service Worker מודיע (הסדר ביניהם משתנה באייפון)
+async function checkAlertTap() {
+  const tap = await takeAlertTap();
+  if (tap) openFromAlert(tap.body);
+}
+checkAlertTap();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') checkAlertTap();
+});
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data?.type === 'alert-tap') checkAlertTap();
+});
 
 // ===== עבודה בלי אינטרנט (Service Worker) =====
 // במחשב בזמן פיתוח (localhost) הוא כבוי, כדי שכל שינוי בקוד יופיע מיד.

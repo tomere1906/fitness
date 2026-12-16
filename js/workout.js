@@ -154,6 +154,21 @@ export function syncActiveWorkout(plan) {
   setActiveWorkout(w);
 }
 
+// ===== כניסה מהתראה =====
+// לחיצה על ההתראה מוקדם מזה (אחרי סוף המנוחה) היא כנראה סתם הצצה, ולא "סיימתי"
+const MIN_SET_MS = 10000;
+
+// לחיצה על ההתראה של סוף המנוחה פירושה "סיימתי את הסט הזה"
+let pendingTap = null;    // הטקסט של ההתראה, עד שמסך האימון מטפל בה
+let handleTap = null;     // הטיפול של מסך האימון, כשהוא פתוח
+
+export function openFromAlert(body) {
+  if (!getActiveWorkout()) return;
+  pendingTap = body;
+  if (location.hash === '#/workout' && handleTap) handleTap();
+  else location.hash = '#/workout';
+}
+
 // ===== המסך (#/workout) =====
 export function renderWorkout(root) {
   const w = getActiveWorkout();
@@ -303,13 +318,61 @@ export function renderWorkout(root) {
     if (t.phase === 'rest') alertAtRestEnd();
   }
 
+  // הטקסט של ההתראה בסוף המנוחה. לפיו גם מזהים על איזה סט לחצת
+  function alertBody(t) {
+    const { name } = w.exercises[t.exIndex];
+    const what = t.between || t.guessed ? `תרגיל חדש: ${name}` : name;
+    return `${what} · סט ${t.set + 1} · לחץ כאן כשסיימת`;
+  }
+
   // מתזמן את ההתראה לסוף המנוחה הנוכחית (בין סטים או בין תרגילים)
   function alertAtRestEnd() {
-    const t = w.timer;
-    const { name } = w.exercises[t.exIndex];
-    if (t.between) scheduleAlert(t.endsAt, 'נגמרה המנוחה 💪', `מתחילים תרגיל חדש: ${name}`);
-    else scheduleAlert(t.endsAt, 'נגמרה המנוחה 💪', `${name} · סט ${t.set + 1}`);
+    scheduleAlert(w.timer.endsAt, 'נגמרה המנוחה 💪', alertBody(w.timer));
   }
+
+  // המנוחה נגמרה: מתחיל השעון של הסט הבא
+  function endRest() {
+    const t = w.timer;
+    setTimer({ exIndex: t.exIndex, phase: 'set', set: t.set, startedAt: t.endsAt, guessed: !!t.between });
+  }
+
+  // "סט הושלם": מסמן את הסט שבביצוע ומתחיל מנוחה
+  function completeSet() {
+    const t = w.timer;
+    w.exercises[t.exIndex].sets[t.set].done = true;
+    w.lastExIndex = t.exIndex;
+    setActiveWorkout(w);
+    redrawIndex(t.exIndex);
+    updateProgress(root, w);
+    afterSetDone(t.exIndex);
+  }
+
+  // לחצת על ההתראה. מסמנים רק אם היא של הסט שבביצוע עכשיו - התראה ישנה רק פותחת את האפליקציה
+  handleTap = () => {
+    const body = pendingTap;
+    pendingTap = null;
+    if (w.timer?.phase === 'rest' && Date.now() >= w.timer.endsAt) endRest();
+    const t = w.timer;
+    if (!t || t.phase !== 'set' || alertBody(t) !== body) return;
+    if (Date.now() - t.startedAt < MIN_SET_MS) {
+      toast('הסט עוד לא סומן, רק התחיל', 'info');
+      return;
+    }
+    const ex = w.exercises[t.exIndex];
+    const before = w.lastExIndex;
+    completeSet();
+    toast(`${ex.name}: סט ${t.set + 1} סומן`, 'circle-check', {
+      text: 'בטל',
+      onClick: () => {
+        ex.sets[t.set].done = false;
+        w.lastExIndex = before;
+        cancelAlert();
+        setTimer(t); // חוזרים לשעון של הסט, כאילו לא נלחץ
+        redrawIndex(t.exIndex);
+        updateProgress(root, w);
+      },
+    });
+  };
 
   // אחרי שסט סומן כבוצע: אם התרגיל בטיימר - מתחילה מנוחה עד הסט הבא
   function afterSetDone(i) {
@@ -397,12 +460,7 @@ export function renderWorkout(root) {
 
     // "סט הושלם" - מסמן את הסט הנוכחי ומתחיל מנוחה
     if (action === 'set-done' && t.phase === 'set') {
-      w.exercises[t.exIndex].sets[t.set].done = true;
-      w.lastExIndex = t.exIndex;
-      setActiveWorkout(w);
-      redrawIndex(t.exIndex);
-      updateProgress(root, w);
-      afterSetDone(t.exIndex);
+      completeSet();
     }
   });
 
@@ -410,13 +468,14 @@ export function renderWorkout(root) {
   const tickId = setInterval(() => {
     if (!document.body.contains(root)) {
       clearInterval(tickId); // יצאת ממסך האימון
+      if (handleTap === myTapHandler) handleTap = null;
       return;
     }
     const elapsed = document.getElementById('elapsed');
     if (elapsed) elapsed.textContent = fmtStopwatch(elapsedSeconds(w));
     const t = w.timer;
     if (t && t.phase === 'rest' && Date.now() >= t.endsAt) {
-      setTimer({ exIndex: t.exIndex, phase: 'set', set: t.set, startedAt: t.endsAt, guessed: !!t.between });
+      endRest();
       ring();
       root.querySelector(`.ex[data-ex="${t.exIndex}"] .set-row[data-set="${t.set}"]`)
         ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -425,6 +484,8 @@ export function renderWorkout(root) {
     }
   }, 250);
   drawTimer(true);
+  const myTapHandler = handleTap;
+  if (pendingTap) handleTap();
   if (w.timer) keepAwake();
 
   // מתג "אימון קל" לכל האימון
