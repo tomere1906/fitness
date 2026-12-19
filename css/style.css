@@ -970,9 +970,9 @@ button.cal-day:active { transform: scale(0.88); }
 }
 .link-btn .icon { width: 18px; height: 18px; }
 .link-btn.is-linked { color: var(--orange); }
-/* תרגילים בסופר סט: פס כתום בצד, כמו סוגר שמחבר אותם */
+/* תרגילים בסופר סט: מסגרת כתומה עדינה, וכרטיסים צמודים זה לזה */
 .ex-edit.in-group,
-.ex.in-group { border-inline-start: 3px solid var(--orange); }
+.ex.in-group { border-color: rgba(255, 122, 47, 0.4); }
 .ex.in-group:not(.group-last) { margin-bottom: 4px; border-end-start-radius: 8px; border-end-end-radius: 8px; }
 .ex.in-group:not(.group-first) { border-start-start-radius: 8px; border-start-end-radius: 8px; }
 .superset-tag {
