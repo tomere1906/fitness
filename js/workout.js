@@ -344,13 +344,18 @@ export function renderWorkout(root) {
   };
 
   // אחרי שסט סומן כבוצע: אם התרגיל בטיימר - מתחילה מנוחה עד הסט הבא, או לפני התרגיל הבא
-  // בסופר-סט: רק אחרי שהסבב הושלם בכל התרגילים (אם סימנת אותם אחד-אחד)
+  // אחרי שסומן סט מתחילה מנוחה - גם אם לא הפעלת את הטיימר עם ▶.
+  // (אם הטיימר רץ על תרגיל אחר - לא נוגעים בו)
   function afterSetDone(i) {
     i = groupStart(w, i);
     const t = w.timer;
-    if (!t || t.exIndex !== i) return;
+    if (t && t.exIndex !== i) return;
     const round = groupOpenSet(w, i);
-    if (round !== -1 && round <= t.set) return; // הסבב עוד לא הושלם
+    if (t && round !== -1 && round <= t.set) return; // הסבב עוד לא הושלם
+    if (!t) {
+      unlockSound();
+      enablePush().then(syncWorkout); // בפעם הראשונה: האייפון שואל אם לאשר התראות
+    }
     if (round === -1) toast(`${groupName(w, i)}: כל הסטים בוצעו`);
     setTimer(timerAfterSet(w, i, Date.now(), restOf(w.exercises[groupLast(w, i)]), betweenRestOf(w)));
   }
@@ -475,15 +480,19 @@ export function renderWorkout(root) {
     if (!btn) return;
     const action = btn.dataset.action;
 
+    // סימון סט. בסופר-סט: אותו סט מסומן (או מבוטל) בכל התרגילים בקבוצה
     if (action === 'toggle') {
       const { ex, i, j } = where(btn);
-      const set = ex.sets[j];
-      set.done = !set.done;
-      if (set.done) w.lastExIndex = i; // ממנו מחשבים מה "התרגיל הבא"
+      const done = !ex.sets[j].done;
+      const group = groupOf(w, i);
+      for (const k of group) if (w.exercises[k].sets[j]) w.exercises[k].sets[j].done = done;
+      if (done) w.lastExIndex = groupLast(w, i); // ממנו מחשבים מה "התרגיל הבא"
       setActiveWorkout(w);
-      redrawIndex(i); // הסימון, צבע האייקון, והסט הבא שמודגש
+      group.forEach(redrawIndex); // הסימון, צבע האייקון, והסט הבא שמודגש
       updateProgress(root, w);
-      if (set.done) afterSetDone(i);
+      if (done) afterSetDone(i);
+      // ביטלת סימון בזמן שהמנוחה שלו רצה - המנוחה כבר לא נכונה
+      else if (w.timer && w.timer.exIndex === groupStart(w, i)) stopTimer();
     }
 
     // ▶ / ⏹ בתרגיל
@@ -504,12 +513,13 @@ export function renderWorkout(root) {
     // סימון כל הסטים בתרגיל בלחיצה אחת (עם הערכים שכבר מופיעים בהם).
     // אם כולם כבר מסומנים - הלחיצה מבטלת את הסימון
     if (action === 'all-done') {
-      const { ex, i, exEl } = where(btn);
+      const { ex, i } = where(btn);
       const markDone = !ex.sets.every((s) => s.done);
-      ex.sets.forEach((s) => { s.done = markDone; });
-      if (markDone) w.lastExIndex = i;
+      const group = groupOf(w, i); // בסופר-סט: כל התרגילים בקבוצה
+      for (const k of group) w.exercises[k].sets.forEach((s) => { s.done = markDone; });
+      if (markDone) w.lastExIndex = groupLast(w, i);
       setActiveWorkout(w);
-      redraw(exEl, ex);
+      group.forEach(redrawIndex);
       updateProgress(root, w);
       if (markDone) afterSetDone(i); // אם הטיימר על התרגיל הזה - עוברים למנוחה לפני הבא
     }
@@ -686,7 +696,7 @@ function exerciseHtml(ex, w) {
   const group = groupOf(w, i);
   return `
     ${group.length > 1 && group[0] === i ? `
-      <div class="superset-tag">${icon('link')} סופר סט · ${group.length} תרגילים, "סט הושלם" מסמן את כולם</div>` : ''}
+      <div class="superset-tag">${icon('link')} סופר סט · ${group.length} תרגילים · סימון סט מסמן את כולם</div>` : ''}
     <div class="row-card ex-head">
       ${iconChip('dumbbell', ex.sets.every((s) => s.done) ? 'green' : 'muted')}
       <div class="grow">
