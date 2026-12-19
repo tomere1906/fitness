@@ -39,6 +39,23 @@ export function renderPlans(root) {
   });
 }
 
+// סופר-סטים חייבים להיות תרגילים צמודים. אחרי הזזה או מחיקה מסדרים מחדש:
+// תרגיל שנשאר לבד יוצא מהסופר-סט, וקבוצה שהתפצלה לשניים הופכת לשתי קבוצות נפרדות
+function normalizeGroups(list) {
+  const seen = new Set();
+  for (let i = 0; i < list.length;) {
+    const g = list[i].group;
+    let j = i;
+    while (g && j + 1 < list.length && list[j + 1].group === g) j++;
+    if (g && j === i) delete list[i].group;
+    else if (g && seen.has(g)) {
+      const fresh = newId();
+      for (let k = i; k <= j; k++) list[k].group = fresh;
+    } else if (g) seen.add(g);
+    i = j + 1;
+  }
+}
+
 // ===== עריכת אימון אחד (#/plans/<id>) =====
 export function renderPlanEditor(root, id) {
   const plan = getPlan(id);
@@ -73,14 +90,19 @@ export function renderPlanEditor(root, id) {
 
   // שמירה + עדכון האימון הפעיל, אם יש אימון פתוח של התוכנית הזו
   function savePlan() {
+    normalizeGroups(plan.exercises);
     save();
     syncActiveWorkout(plan);
   }
 
+  // סופר-סט: האם תרגיל i מחובר לתרגיל שאחריו
+  const linked = (i) => i >= 0 && !!plan.exercises[i].group && plan.exercises[i].group === plan.exercises[i + 1]?.group;
+
   function renderExercises() {
+    normalizeGroups(plan.exercises);
     list.innerHTML = plan.exercises.length
       ? plan.exercises.map((ex, i) => `
-        <div class="card ex-edit" data-index="${i}">
+        <div class="card ex-edit ${linked(i) || linked(i - 1) ? 'in-group' : ''}" data-index="${i}">
           <div class="ex-edit-head">
             <span class="ex-num">${i + 1}</span>
             <input class="input ex-name" value="${esc(ex.name)}" placeholder="שם התרגיל" enterkeyhint="done">
@@ -89,12 +111,18 @@ export function renderPlanEditor(root, id) {
           ${stepper({ field: 'sets', value: ex.sets, min: 1, label: 'סטים' })}
           ${stepper({ field: 'reps', value: ex.reps, min: 0, label: 'חזרות' })}
           ${stepper({ field: 'weight', value: ex.weight, step: 2.5, min: 0, decimal: true, label: 'משקל (ק״ג)' })}
-          ${stepper({ field: 'rest', value: restOf(ex), step: 15, min: 0, label: 'מנוחה (שניות)' })}
+          ${linked(i)
+            ? `<div class="label rest-note">${icon('link')} סופר סט: המנוחה אחרי הסבב נקבעת בתרגיל האחרון</div>`
+            : stepper({ field: 'rest', value: restOf(ex), step: 15, min: 0, label: linked(i - 1) ? 'מנוחה אחרי הסבב (שניות)' : 'מנוחה (שניות)' })}
           <div class="ex-move">
             <button class="btn btn-ghost" data-action="move" data-dir="-1" ${i === 0 ? 'disabled' : ''}>${icon('arrow-up')} הזז למעלה</button>
             <button class="btn btn-ghost" data-action="move" data-dir="1" ${i === plan.exercises.length - 1 ? 'disabled' : ''}>${icon('arrow-down')} הזז למטה</button>
           </div>
-        </div>`).join('')
+        </div>
+        ${i < plan.exercises.length - 1 ? `
+          <button class="link-btn ${linked(i) ? 'is-linked' : ''}" data-action="link" data-index="${i}">
+            ${icon(linked(i) ? 'unlink' : 'link')} ${linked(i) ? 'סופר סט · לחץ כדי לנתק' : 'חבר לסופר סט עם התרגיל הבא'}
+          </button>` : ''}`).join('')
       : emptyCard('list', 'עוד אין תרגילים', 'הוסף את התרגיל הראשון עם הכפתור למטה.');
   }
   renderExercises();
@@ -126,6 +154,27 @@ export function renderPlanEditor(root, id) {
     if (field === 'rest') setRest(plan.exercises[i], 'rest', value);
     else plan.exercises[i][field] = value;
     savePlan();
+  });
+
+  // חיבור / ניתוק של סופר-סט בין תרגיל לתרגיל שאחריו
+  list.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action="link"]');
+    if (!btn) return;
+    const i = Number(btn.dataset.index);
+    const exs = plan.exercises;
+    if (linked(i)) {
+      // ניתוק: התרגילים שאחרי נקודת הניתוק מקבלים קבוצה חדשה
+      const g = exs[i].group;
+      const after = newId();
+      for (let k = i + 1; k < exs.length && exs[k].group === g; k++) exs[k].group = after;
+    } else {
+      const g = exs[i].group || exs[i + 1].group || newId();
+      const old = exs[i + 1].group;
+      exs[i].group = g;
+      for (let k = i + 1; k < exs.length && (k === i + 1 || (old && exs[k].group === old)); k++) exs[k].group = g;
+    }
+    savePlan();
+    renderExercises();
   });
 
   // הזזת תרגיל למעלה / למטה בסדר האימון

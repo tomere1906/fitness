@@ -11,7 +11,7 @@
 // משתנים (ב-wrangler.toml): VAPID_PUBLIC_KEY, VAPID_SUBJECT, ALLOWED_ORIGINS.
 
 import { DurableObject } from 'cloudflare:workers';
-import { timerAfterSet, restEnded, alertBody } from '../js/timer-logic.js';
+import { timerAfterSet, restEnded, alertBody, markRound, groupLast, groupName } from '../js/timer-logic.js';
 
 // המפתח הסודי של הטלפון: מי שיש לו אותו יכול לסמן סטים באימון
 const KEY_PATTERN = /^[a-f0-9]{32}$/;
@@ -144,12 +144,12 @@ export class Timer extends DurableObject {
     if (now - remote.lastPress < 8000 || (t.phase === 'rest' && now - t.from < 20000)) return 'הסט הזה כבר סומן';
 
     const { state } = remote;
-    const ex = state.exercises[t.exIndex];
-    ex.sets[t.set].done = true;
-    state.lastExIndex = t.exIndex;
-    state.timer = timerAfterSet(state, t.exIndex, now, ex.rest, state.betweenRest);
+    const name = groupName(state, t.exIndex);
+    const marked = markRound(state, t.exIndex); // בסופר-סט: סט בכל אחד מהתרגילים
+    if (!marked.length) return 'כל הסטים בתרגיל הזה כבר סומנו';
+    state.timer = timerAfterSet(state, t.exIndex, now, state.exercises[groupLast(state, t.exIndex)].rest, state.betweenRest);
     remote.n += 1;
-    remote.presses.push({ n: remote.n, ex: t.exIndex, set: t.set });
+    for (const m of marked) remote.presses.push({ n: remote.n, ...m });
     remote.lastPress = now;
     remote.updated = now;
     await this.ctx.storage.put('remote', remote);
@@ -157,7 +157,7 @@ export class Timer extends DurableObject {
 
     const next = state.timer;
     const rest = next?.phase === 'rest' ? ` · מנוחה ${Math.round((next.endsAt - now) / 1000)} שניות` : '';
-    return `${ex.name}: סט ${t.set + 1} סומן${rest}`;
+    return `${name}: סט ${t.set + 1} סומן${rest}`;
   }
 
   async notify(title, body) {

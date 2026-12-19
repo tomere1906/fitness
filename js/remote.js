@@ -30,7 +30,7 @@ function snapshot(w) {
     lastExIndex: w.lastExIndex,
     betweenRest: betweenRestOf(w),
     timer: w.timer || null,
-    exercises: w.exercises.map((ex) => ({ name: ex.name, rest: restOf(ex), sets: ex.sets.map((s) => ({ done: s.done })) })),
+    exercises: w.exercises.map((ex) => ({ name: ex.name, group: ex.group, rest: restOf(ex), sets: ex.sets.map((s) => ({ done: s.done })) })),
   };
 }
 

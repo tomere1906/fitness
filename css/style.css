@@ -953,3 +953,35 @@ button.cal-day:active { transform: scale(0.88); }
 /* ===== הגדרות: כפתור "סיימתי סט" ===== */
 .steps { margin: 14px 0; padding-inline-start: 22px; line-height: 1.7; }
 .dialog-text { overflow-wrap: anywhere; }
+
+/* ===== סופר סט ===== */
+/* חיבור בין תרגילים בעורך התוכנית */
+.link-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  margin: -6px 0 8px;
+  color: var(--text-dim);
+  font-size: 14px;
+  font-weight: 700;
+}
+.link-btn .icon { width: 18px; height: 18px; }
+.link-btn.is-linked { color: var(--orange); }
+/* תרגילים בסופר סט: פס כתום בצד, כמו סוגר שמחבר אותם */
+.ex-edit.in-group,
+.ex.in-group { border-inline-start: 3px solid var(--orange); }
+.ex.in-group:not(.group-last) { margin-bottom: 4px; border-end-start-radius: 8px; border-end-end-radius: 8px; }
+.ex.in-group:not(.group-first) { border-start-start-radius: 8px; border-start-end-radius: 8px; }
+.superset-tag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  color: var(--orange);
+  font-size: 14px;
+  font-weight: 700;
+}
+.superset-tag .icon { width: 18px; height: 18px; }

@@ -10,7 +10,10 @@ import {
 import { currentDeclineStreak, DECLINE_ALERT } from './history.js';
 import { enablePush } from './push.js';
 import { syncWorkout, pullWorkout, onRemoteChange } from './remote.js';
-import { openSet, nextExercise, betweenTimer, timerAfterSet, restEnded, alertBody } from './timer-logic.js';
+import {
+  openSet, nextExercise, betweenTimer, timerAfterSet, restEnded, alertBody,
+  groupOf, groupStart, groupLast, groupName, groupOpenSet, markRound,
+} from './timer-logic.js';
 
 // ===== התחלת אימון מתוך תוכנית =====
 export async function startWorkout(planId) {
@@ -83,6 +86,7 @@ function newWorkoutExercise(ex, planId) {
   const last = getLastPerformance(ex.name, planId);
   return {
     exerciseId: ex.id, // כדי לדעת לאיזה תרגיל בתוכנית הוא שייך
+    group: ex.group, // סופר-סט (תרגילים צמודים עם אותו group)
     name: ex.name.trim() || 'תרגיל ללא שם',
     planned: { sets: ex.sets, reps: ex.reps, weight: ex.weight, rest: restOf(ex) },
     rest: restOf(ex), // זמן המנוחה בין סטים - אפשר לשנות באימון עצמו
@@ -139,6 +143,7 @@ export function syncActiveWorkout(plan) {
     return {
       ...ex,
       exerciseId: pe.id,
+      group: pe.group,
       name: pe.name.trim() || ex.name,
       planned: { sets: pe.sets, reps: pe.reps, weight: pe.weight, rest: restOf(pe) },
       // זמן מנוחה: אם שינית אותו בתוכנית - מתעדכן; אחרת נשאר מה שקבעת באימון
@@ -245,8 +250,9 @@ export function renderWorkout(root) {
     const prevIndex = w.timer ? w.timer.exIndex : null;
     w.timer = next;
     setActiveWorkout(w);
-    if (prevIndex !== null) redrawIndex(prevIndex);
-    if (next && next.exIndex !== prevIndex) redrawIndex(next.exIndex);
+    // בסופר-סט: כל הכרטיסים בקבוצה
+    if (prevIndex !== null) groupOf(w, prevIndex).forEach(redrawIndex);
+    if (next && next.exIndex !== prevIndex) groupOf(w, next.exIndex).forEach(redrawIndex);
     drawTimer(true);
     if (next) keepAwake(); else releaseAwake();
   }
@@ -255,8 +261,8 @@ export function renderWorkout(root) {
 
   // ▶ בתרגיל: מתחילים את הסט הראשון שעוד לא בוצע
   function startExercise(i) {
-    const ex = w.exercises[i];
-    const j = ex.sets.findIndex((s) => !s.done);
+    i = groupStart(w, i); // בסופר-סט: הטיימר על כל הקבוצה
+    const j = groupOpenSet(w, i);
     if (j === -1) {
       toast('כל הסטים בתרגיל הזה כבר בוצעו', 'info');
       return;
@@ -275,39 +281,41 @@ export function renderWorkout(root) {
 
   // האם אפשר להחליף את התרגיל שהאפליקציה ניחשה: במנוחה בין תרגילים,
   // וגם אחרי שהשעון שלו כבר התחיל לבד - כל עוד לא סומן בו סט באמצעות הטיימר
-  const canSwap = (t) => !!(t && (t.between || t.guessed))
-    && w.exercises.filter((ex) => ex.sets.some((s) => !s.done)).length > 1; // יש במה להחליף
+  // התרגילים (או הסופר-סטים) שעוד נשארו בהם סטים: [התרגיל הראשון בכל אחד]
+  const openGroups = () => w.exercises.map((_, i) => i)
+    .filter((i) => groupStart(w, i) === i && groupOpenSet(w, i) !== -1);
+  const canSwap = (t) => !!(t && (t.between || t.guessed)) && openGroups().length > 1; // יש במה להחליף
 
   // "עשיתי סדר אחר היום": בוחרים איזה תרגיל באמת הבא. הסדר בתוכנית לא משתנה
   async function swapNext() {
     if (!canSwap(w.timer)) return;
-    const open = w.exercises.map((ex, i) => ({ ex, i })).filter(({ ex }) => ex.sets.some((s) => !s.done));
     const id = await choiceDialog({
       title: 'מה התרגיל הבא?',
       iconName: 'dumbbell',
-      choices: open.map(({ ex, i }) => ({
-        id: String(i), text: ex.name, style: i === w.timer?.exIndex ? 'primary' : 'secondary',
+      choices: openGroups().map((i) => ({
+        id: String(i), text: groupName(w, i), style: i === w.timer?.exIndex ? 'primary' : 'secondary',
       })),
     });
     // בזמן שהחלון היה פתוח הטיימר אולי נעצר, או שהמנוחה נגמרה
     const t = w.timer;
     if (id === null || !canSwap(t)) return;
     const i = Number(id);
-    setTimer({ ...t, exIndex: i, set: openSet(w.exercises[i]) });
+    setTimer({ ...t, exIndex: i, set: groupOpenSet(w, i) });
   }
 
   // המנוחה נגמרה: מתחיל השעון של הסט הבא
   const endRest = () => setTimer(restEnded(w.timer));
 
   // "סט הושלם": מסמן את הסט שבביצוע ומתחיל מנוחה
+  // בסופר-סט: מסמן סט בכל אחד מהתרגילים. מחזיר מה סומן
   function completeSet() {
     const t = w.timer;
-    w.exercises[t.exIndex].sets[t.set].done = true;
-    w.lastExIndex = t.exIndex;
+    const marked = markRound(w, t.exIndex);
     setActiveWorkout(w);
-    redrawIndex(t.exIndex);
+    marked.forEach((m) => redrawIndex(m.ex));
     updateProgress(root, w);
     afterSetDone(t.exIndex);
+    return marked;
   }
 
   // לחצת על ההתראה. מסמנים רק אם היא של הסט שבביצוע עכשיו - התראה ישנה רק פותחת את האפליקציה
@@ -321,27 +329,30 @@ export function renderWorkout(root) {
       toast('הסט עוד לא סומן, רק התחיל', 'info');
       return;
     }
-    const ex = w.exercises[t.exIndex];
     const before = w.lastExIndex;
-    completeSet();
-    toast(`${ex.name}: סט ${t.set + 1} סומן`, 'circle-check', {
+    const marked = completeSet();
+    toast(`${groupName(w, t.exIndex)}: סט ${t.set + 1} סומן`, 'circle-check', {
       text: 'בטל',
       onClick: () => {
-        ex.sets[t.set].done = false;
+        marked.forEach((m) => { w.exercises[m.ex].sets[m.set].done = false; });
         w.lastExIndex = before;
         setTimer(t); // חוזרים לשעון של הסט, כאילו לא נלחץ
-        redrawIndex(t.exIndex);
+        marked.forEach((m) => redrawIndex(m.ex));
         updateProgress(root, w);
       },
     });
   };
 
   // אחרי שסט סומן כבוצע: אם התרגיל בטיימר - מתחילה מנוחה עד הסט הבא, או לפני התרגיל הבא
+  // בסופר-סט: רק אחרי שהסבב הושלם בכל התרגילים (אם סימנת אותם אחד-אחד)
   function afterSetDone(i) {
-    if (!w.timer || w.timer.exIndex !== i) return;
-    const ex = w.exercises[i];
-    if (openSet(ex) === -1) toast(`${ex.name}: כל הסטים בוצעו`);
-    setTimer(timerAfterSet(w, i, Date.now(), restOf(ex), betweenRestOf(w)));
+    i = groupStart(w, i);
+    const t = w.timer;
+    if (!t || t.exIndex !== i) return;
+    const round = groupOpenSet(w, i);
+    if (round !== -1 && round <= t.set) return; // הסבב עוד לא הושלם
+    if (round === -1) toast(`${groupName(w, i)}: כל הסטים בוצעו`);
+    setTimer(timerAfterSet(w, i, Date.now(), restOf(w.exercises[groupLast(w, i)]), betweenRestOf(w)));
   }
 
   // ציור התיבה בכותרת. force = לצייר מחדש גם את הכפתורים
@@ -357,7 +368,7 @@ export function renderWorkout(root) {
       betweenBtn.innerHTML = `${icon('timer')} מנוחה בין תרגילים · ${fmtClock(betweenRestOf(w))}`;
     }
     if (!t) return;
-    const ex = w.exercises[t.exIndex];
+    const ex = { name: groupName(w, t.exIndex) }; // בסופר-סט: כל השמות
     const resting = t.phase === 'rest';
 
     if (force || box.dataset.phase !== t.phase) {
@@ -470,11 +481,7 @@ export function renderWorkout(root) {
       set.done = !set.done;
       if (set.done) w.lastExIndex = i; // ממנו מחשבים מה "התרגיל הבא"
       setActiveWorkout(w);
-      btn.closest('.set-row').classList.toggle('done', set.done);
-      btn.innerHTML = set.done ? icon('check') : j + 1;
-      // כשכל הסטים בתרגיל בוצעו - האייקון שלו נצבע בירוק
-      const chip = btn.closest('.ex').querySelector('.ex-head .icon-chip');
-      chip.className = `icon-chip chip-${ex.sets.every((s) => s.done) ? 'green' : 'muted'}`;
+      redrawIndex(i); // הסימון, צבע האייקון, והסט הבא שמודגש
       updateProgress(root, w);
       if (set.done) afterSetDone(i);
     }
@@ -482,7 +489,7 @@ export function renderWorkout(root) {
     // ▶ / ⏹ בתרגיל
     if (action === 'ex-play') {
       const { i } = where(btn);
-      if (w.timer && w.timer.exIndex === i) stopTimer();
+      if (w.timer && w.timer.exIndex === groupStart(w, i)) stopTimer();
       else startExercise(i);
     }
 
@@ -662,15 +669,24 @@ function updateProgress(root, w) {
 
 // ===== HTML של תרגיל אחד =====
 const isLight = (w, ex) => !!(w.light || ex.light);
-const exClass = (w, ex) => `card ex ${isLight(w, ex) ? 'is-light' : ''}`;
+const exClass = (w, ex) => {
+  const i = w.exercises.indexOf(ex);
+  const group = groupOf(w, i);
+  const pos = group.length < 2 ? '' : `in-group ${group[0] === i ? 'group-first' : ''} ${group.at(-1) === i ? 'group-last' : ''}`;
+  return `card ex ${isLight(w, ex) ? 'is-light' : ''} ${pos}`;
+};
 
 function exerciseHtml(ex, w) {
   const p = ex.planned;
   const light = isLight(w, ex);
   // האם הטיימר רץ על התרגיל הזה
   const i = w.exercises.indexOf(ex);
-  const t = w.timer && w.timer.exIndex === i ? w.timer : null;
+  const t = w.timer && w.timer.exIndex === groupStart(w, i) ? w.timer : null;
+  const current = t ? openSet(ex) : -1; // הסט הבא בתרגיל הזה, כשהטיימר עליו
+  const group = groupOf(w, i);
   return `
+    ${group.length > 1 && group[0] === i ? `
+      <div class="superset-tag">${icon('link')} סופר סט · ${group.length} תרגילים, "סט הושלם" מסמן את כולם</div>` : ''}
     <div class="row-card ex-head">
       ${iconChip('dumbbell', ex.sets.every((s) => s.done) ? 'green' : 'muted')}
       <div class="grow">
@@ -698,7 +714,7 @@ function exerciseHtml(ex, w) {
       <span>סט</span><span>משקל (ק״ג)</span><span>חזרות</span>
     </div>
     ${ex.sets.map((s, j) => `
-      <div class="set-grid set-row ${s.done ? 'done' : ''} ${t && t.set === j ? `is-${t.phase === 'set' ? 'current' : 'next'}` : ''}" data-set="${j}">
+      <div class="set-grid set-row ${s.done ? 'done' : ''} ${j === current ? `is-${t.phase === 'set' ? 'current' : 'next'}` : ''}" data-set="${j}">
         <button class="set-done" data-action="toggle" aria-label="סט ${j + 1} - סמן כבוצע">${s.done ? icon('check') : j + 1}</button>
         ${stepper({ field: 'weight', value: s.weight, step: 2.5, decimal: true })}
         ${stepper({ field: 'reps', value: s.reps })}
